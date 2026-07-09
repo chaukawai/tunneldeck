@@ -1,0 +1,4 @@
+interface:
+  display_name: "TunnelDeck UI"
+  short_description: "Design and validate TunnelDeck macOS interfaces"
+  default_prompt: "Use $tunneldeck-ui to design or refine a TunnelDeck interface."

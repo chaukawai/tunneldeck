@@ -1,1 +1,141 @@
-# tunneldeck
+# TunnelDeck
+
+TunnelDeck 係一個 macOS per-app VPN launcher：本機及其他程式維持原有網絡，只讓指定 app 經 Surfshark WireGuard proxy 連線。
+
+目前支援：
+
+- Registered apps：已驗證 integration，例如 Codex、Claude
+- Custom apps：由使用者選擇，使用標準 proxy settings，compatibility 不保證
+
+架構已預留 `apps/<app>/`，之後可以加入其他程式而毋須複製 proxy engine。
+
+## Structure
+
+```text
+tunneldeck/
+├── tunnelctl              # Project CLI
+├── core/                  # 共用 proxy lifecycle、health check、watchdog
+├── apps/
+│   ├── codex/             # Codex launcher、monitor、GUI
+│   └── claude/            # Claude launcher、monitor、GUI
+├── ui/macos/              # 原生 SwiftUI 控制台
+├── bin/                   # wireproxy binary（不納入 Git）
+└── runtime/
+    ├── log/
+    └── run/
+```
+
+本機 proxy：
+
+- SOCKS5：`127.0.0.1:25344`
+- HTTP：`127.0.0.1:25345`
+
+## Setup
+
+TunnelDeck 唔附帶任何預設 VPN config 或地區。首次開啟 App：
+
+1. 按 `Import VPN config`
+2. 選擇 VPN provider 匯出嘅 WireGuard `.conf`
+3. 每個檔案會成為一個可選 VPN profile
+
+匯入檔案只會儲存於：
+
+```text
+~/Library/Application Support/TunnelDeck/vpn-configs/
+```
+
+Profile metadata：
+
+```text
+~/Library/Application Support/TunnelDeck/vpn-profiles.json
+```
+
+```bash
+chmod +x tunnelctl core/*.sh apps/*/*.sh
+./tunnelctl install
+```
+
+## Usage
+
+管理共用 tunnel：
+
+```bash
+./tunnelctl start <profile-id> "<config-path>"
+./tunnelctl status
+./tunnelctl check
+./tunnelctl stop
+```
+
+啟動指定 app：
+
+```bash
+./tunnelctl apps
+./tunnelctl run codex <profile-id> "<config-path>"
+./tunnelctl observe codex
+```
+
+## Native macOS UI
+
+TunnelDeck 提供原生 SwiftUI dashboard，設計語言取自 route topology：左側選擇 app、中央顯示 Mac → Surfshark → app 路線，並提供 region、tunnel lifecycle、launch 及 IP inspection。
+
+```bash
+./tunnelctl build-ui
+./tunnelctl ui
+```
+
+輸出：
+
+```text
+dist/TunnelDeck.app
+```
+
+App 會自動讀取 `apps/` 中已註冊的 integration。Build 為 Apple Silicon + Intel universal binary，最低支援 macOS 13。
+
+Sidebar 將應用程式分為：
+
+- **Verified**：由 TunnelDeck adapter 提供及測試
+- **Custom**：使用者透過原生 app picker 加入，顯示 `Compatibility not verified`
+
+Custom app 清單儲存於：
+
+```text
+~/Library/Application Support/TunnelDeck/custom-apps.json
+```
+
+## Multiple apps
+
+多個 apps 可以同時共用一條 tunnel：
+
+```bash
+./tunnelctl run codex <profile-id> "<config-path>"
+./tunnelctl run-custom "/Applications/Example.app" <profile-id> "<config-path>"
+```
+
+第二個 app 會重用現有 TW tunnel，不會重啟 wireproxy。所有 routed apps 必須共用同一 region。
+
+可由 UI 直接切換 live region；TunnelDeck 會先確認影響、顯示 loading，然後短暫重啟 shared tunnel。CLI 用法：
+
+```bash
+./tunnelctl switch <profile-id> "<config-path>"
+```
+
+若 Codex 不在 `/Applications/Codex.app`：
+
+```bash
+CODEX_APP="/Applications/YourCodex.app" ./tunnelctl run codex
+```
+
+## Adding another app
+
+新增 `apps/<app>/launch.sh`，再喺 `tunnelctl` 註冊 app command。共用 WireGuard、proxy ports、watchdog、region configs 仍由 `core/` 管理。
+
+## Troubleshooting
+
+```bash
+./tunnelctl check
+./tunnelctl status
+tail -f runtime/log/wireproxy.log
+tail -f runtime/log/wireproxy_watchdog.log
+```
+
+請勿同時由兩個 TunnelDeck copies 啟動 wireproxy。如果舊 instance 仍佔用 ports，先從原本位置停止佢。

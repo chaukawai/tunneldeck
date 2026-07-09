@@ -1,0 +1,119 @@
+#!/bin/bash
+set -euo pipefail
+
+PROJECT_ROOT="$(cd "$(dirname "$0")" && pwd)"
+CORE="$PROJECT_ROOT/core"
+APPS="$PROJECT_ROOT/apps"
+
+usage() {
+  cat <<'EOF'
+Usage: ./tunnelctl <command> [app] [region]
+
+Commands:
+  start <profile> <config>
+                          Start using an imported VPN profile
+  switch <profile> <config>
+                          Switch to another imported VPN profile
+  run <app> <profile> <config>
+                          Launch a registered app
+  run-custom <path> <profile> <config>
+                          Launch a user-selected app (unverified)
+  stop                    Stop proxy and watchdog
+  status                  Show proxy and watchdog status
+  check                   Compare direct and proxy IPs
+  observe <app>           Monitor an app connection
+  ui                      Open the TunnelDeck macOS app
+  build-ui                Build the TunnelDeck macOS app
+  apps                    List supported applications
+  install                 Install the wireproxy binary
+EOF
+}
+
+command="${1:-}"
+
+case "$command" in
+  start)
+    profile="${2:-}"
+    config="${3:-}"
+    VPN_REGION="$profile" VPN_WG_CONF="$config" "$CORE/start_proxy.sh"
+    ;;
+  switch)
+    profile="${2:-}"
+    config="${3:-}"
+    [ -n "$profile" ] || { echo "VPN profile is required." >&2; exit 1; }
+    if [ ! -f "$config" ]; then
+      echo "Imported WireGuard config is missing: $config" >&2
+      exit 1
+    fi
+    if ! awk -F'=' '/^[[:space:]]*PrivateKey[[:space:]]*=/{gsub(/[[:space:]]/, "", $2); if ($2 != "" && $2 != "<insert_your_private_key_here>") found=1} END{exit !found}' "$config"; then
+      echo "Imported WireGuard config has no usable private key." >&2
+      exit 1
+    fi
+    "$CORE/stop_proxy.sh"
+    VPN_REGION="$profile" VPN_WG_CONF="$config" "$CORE/start_proxy.sh"
+    ;;
+  run)
+    app="${2:-}"
+    profile="${3:-}"
+    config="${4:-}"
+    case "$app" in
+      codex) VPN_REGION="$profile" VPN_WG_CONF="$config" "$APPS/codex/launch.sh" ;;
+      claude) VPN_REGION="$profile" VPN_WG_CONF="$config" "$APPS/claude/launch.sh" ;;
+      *) echo "Unsupported app: ${app:-<missing>}" >&2; exit 1 ;;
+    esac
+    ;;
+  run-custom)
+    app_path="${2:-}"
+    profile="${3:-}"
+    config="${4:-}"
+    if [ -z "$app_path" ]; then
+      echo "Usage: ./tunnelctl run-custom /Applications/Example.app [region]" >&2
+      exit 1
+    fi
+    VPN_REGION="$profile" VPN_WG_CONF="$config" "$APPS/custom/launch.sh" "$app_path"
+    ;;
+  stop)
+    "$CORE/stop_proxy.sh"
+    ;;
+  status)
+    "$CORE/proxy_watchdog.sh" status
+    lsof -nP -iTCP:25344 -sTCP:LISTEN 2>/dev/null || true
+    lsof -nP -iTCP:25345 -sTCP:LISTEN 2>/dev/null || true
+    ;;
+  check)
+    "$CORE/check_proxy_ip.sh"
+    ;;
+  observe)
+    app="${2:-}"
+    case "$app" in
+      codex) "$APPS/codex/observe_30s.sh" ;;
+      claude) "$APPS/claude/observe_30s.sh" ;;
+      *) echo "Unsupported app: ${app:-<missing>}" >&2; exit 1 ;;
+    esac
+    ;;
+  ui)
+    app_bundle="$PROJECT_ROOT/dist/TunnelDeck.app"
+    if [ ! -d "$app_bundle" ]; then
+      echo "TunnelDeck.app is not built. Run: ./tunnelctl build-ui" >&2
+      exit 1
+    fi
+    open "$app_bundle"
+    ;;
+  build-ui)
+    "$PROJECT_ROOT/ui/macos/build_app.sh"
+    ;;
+  apps)
+    find "$APPS" -mindepth 1 -maxdepth 1 -type d ! -name custom -exec basename {} \; | sort
+    ;;
+  install)
+    "$CORE/install_wireproxy_no_go.sh"
+    ;;
+  help|-h|--help)
+    usage
+    ;;
+  *)
+    usage
+    [ -z "$command" ] || echo "Unknown command: $command" >&2
+    [ -z "$command" ] || exit 1
+    ;;
+esac

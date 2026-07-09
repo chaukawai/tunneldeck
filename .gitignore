@@ -1,0 +1,22 @@
+# Downloaded binary
+bin/wireproxy
+
+# Runtime state and logs
+runtime/*
+!runtime/.gitkeep
+!runtime/log/
+!runtime/run/
+runtime/log/*
+runtime/run/*
+!runtime/log/.gitkeep
+!runtime/run/.gitkeep
+
+# Local Claude Code tool settings
+.claude/
+
+# macOS
+.DS_Store
+
+# Native app build output
+.build/
+dist/
