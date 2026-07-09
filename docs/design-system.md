@@ -168,6 +168,7 @@ Avoid vague copy such as “Something went wrong”, “Submit”, or “OK” a
 - Preserve the selected app and region between launches when preferences are introduced.
 - Use native file panels for importing configs and native workspace APIs for opening folders/apps.
 - Validate WireGuard sections and field values before creating a profile. Show an actionable error alert when validation fails.
+- Importing a profile while the tunnel is live must not select or activate it. Confirm that the current route remains unchanged.
 - Before launching a verified app that must be restarted to apply proxy flags, detect whether it is already running and confirm the quit/relaunch consequence.
 
 ## Accessibility

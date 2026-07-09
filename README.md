@@ -50,6 +50,14 @@ Profile metadata：
 ~/Library/Application Support/TunnelDeck/vpn-profiles.json
 ```
 
+Importing another profile while a tunnel is live only adds it to the selector. It does not switch or restart the current tunnel.
+
+TunnelDeck launchers always bypass the VPN proxy for:
+
+```text
+localhost, 127.0.0.1, ::1, *.local
+```
+
 ```bash
 chmod +x tunnelctl core/*.sh apps/*/*.sh
 ./tunnelctl install

@@ -1103,10 +1103,14 @@ final class TunnelController: ObservableObject {
             profiles.sort {
                 $0.label.localizedCaseInsensitiveCompare($1.label) == .orderedAscending
             }
-            selectedRegion = id
+            if !proxyRunning {
+                selectedRegion = id
+            }
             saveVPNProfiles()
             lastError = nil
-            statusMessage = "\(label) VPN profile was imported."
+            statusMessage = proxyRunning
+                ? "\(label) was imported. The live tunnel remains on \(selectedProfileLabel)."
+                : "\(label) VPN profile was imported and selected."
         } catch {
             importErrorMessage = error.localizedDescription
             showImportError = true

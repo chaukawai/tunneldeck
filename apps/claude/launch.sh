@@ -63,14 +63,14 @@ launch_claude() {
   HTTP_PROXY="http://127.0.0.1:25345" \
   HTTPS_PROXY="http://127.0.0.1:25345" \
   ALL_PROXY="socks5h://127.0.0.1:25344" \
-  NO_PROXY="localhost,127.0.0.1" \
+  NO_PROXY="localhost,127.0.0.1,::1,.local" \
   http_proxy="http://127.0.0.1:25345" \
   https_proxy="http://127.0.0.1:25345" \
   all_proxy="socks5h://127.0.0.1:25344" \
-  no_proxy="localhost,127.0.0.1" \
+  no_proxy="localhost,127.0.0.1,::1,.local" \
   open -na "$CLAUDE_APP" --args \
     --proxy-server="socks5://127.0.0.1:25344" \
-    --proxy-bypass-list="<-loopback>" \
+    --proxy-bypass-list="localhost;127.0.0.1;[::1];*.local;<local>" \
     --disable-quic \
     --no-sandbox \
     >"$LOG_FILE" 2>&1 || true
