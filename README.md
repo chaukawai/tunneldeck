@@ -1,6 +1,30 @@
 # TunnelDeck
 
-TunnelDeck 係一個 macOS per-app VPN launcher：本機及其他程式維持原有網絡，只讓指定 app 經 Surfshark WireGuard proxy 連線。
+TunnelDeck 係一個 macOS per-app VPN launcher：本機及其他程式維持原有網絡，只讓指定 app 經 WireGuard-compatible VPN proxy 連線。
+
+## Current version
+
+| Item | Current snapshot |
+|---|---|
+| App version | `0.1.0` (build `1`) |
+| Snapshot date | `2026-07-09` |
+| Source baseline | `d48f149` |
+| macOS | macOS 13+ |
+| Architectures | Apple Silicon `arm64` + Intel `x86_64` |
+| Verified apps | Codex、Claude |
+| VPN protocol | Standard WireGuard `.conf` via `wireproxy` |
+
+目前版本包括：
+
+- 原生 SwiftUI route dashboard
+- User-imported VPN profiles；repo／App 唔附帶預設地區或 private config
+- 嚴格 WireGuard config validation 及錯誤提示
+- VPN profile import、target delete、live-profile protection
+- 多 app 共用單一 live tunnel
+- Live VPN profile switch、loading 及受影響 apps 提示
+- Codex／Claude 已運行時嘅 quit-and-relaunch confirmation
+- Localhost bypass：`localhost`、`127.0.0.1`、`::1`、`*.local`
+- Watchdog、IP inspection、runtime logs
 
 目前支援：
 
@@ -16,8 +40,9 @@ tunneldeck/
 ├── tunnelctl              # Project CLI
 ├── core/                  # 共用 proxy lifecycle、health check、watchdog
 ├── apps/
-│   ├── codex/             # Codex launcher、monitor、GUI
-│   └── claude/            # Claude launcher、monitor、GUI
+│   ├── codex/             # Codex launcher、monitor
+│   ├── claude/            # Claude launcher、monitor
+│   └── custom/            # User-selected app launcher
 ├── ui/macos/              # 原生 SwiftUI 控制台
 ├── bin/                   # wireproxy binary（不納入 Git）
 └── runtime/
@@ -36,7 +61,8 @@ TunnelDeck 唔附帶任何預設 VPN config 或地區。首次開啟 App：
 
 1. 按 `Import VPN config`
 2. 選擇 VPN provider 匯出嘅 WireGuard `.conf`
-3. 每個檔案會成為一個可選 VPN profile
+3. TunnelDeck 會驗證 `[Interface]`、`[Peer]`、keys、Address、AllowedIPs 及 Endpoint
+4. 每個有效檔案會成為一個可選 VPN profile
 
 匯入檔案只會儲存於：
 
@@ -79,12 +105,14 @@ chmod +x tunnelctl core/*.sh apps/*/*.sh
 ```bash
 ./tunnelctl apps
 ./tunnelctl run codex <profile-id> "<config-path>"
+./tunnelctl run claude <profile-id> "<config-path>"
 ./tunnelctl observe codex
+./tunnelctl observe claude
 ```
 
 ## Native macOS UI
 
-TunnelDeck 提供原生 SwiftUI dashboard，設計語言取自 route topology：左側選擇 app、中央顯示 Mac → Surfshark → app 路線，並提供 region、tunnel lifecycle、launch 及 IP inspection。
+TunnelDeck 提供原生 SwiftUI dashboard，設計語言取自 route topology：左側選擇 app、中央顯示 Mac → VPN Gateway → app 路線，並提供 profile、tunnel lifecycle、launch 及 IP inspection。
 
 ```bash
 ./tunnelctl build-ui
@@ -119,7 +147,7 @@ Custom app 清單儲存於：
 ./tunnelctl run-custom "/Applications/Example.app" <profile-id> "<config-path>"
 ```
 
-第二個 app 會重用現有 TW tunnel，不會重啟 wireproxy。所有 routed apps 必須共用同一 region。
+第二個 app 會重用現有 tunnel，不會重啟 wireproxy。所有 routed apps 必須共用同一 VPN profile。
 
 可由 UI 直接切換 live region；TunnelDeck 會先確認影響、顯示 loading，然後短暫重啟 shared tunnel。CLI 用法：
 
@@ -130,12 +158,20 @@ Custom app 清單儲存於：
 若 Codex 不在 `/Applications/Codex.app`：
 
 ```bash
-CODEX_APP="/Applications/YourCodex.app" ./tunnelctl run codex
+CODEX_APP="/Applications/YourCodex.app" \
+  ./tunnelctl run codex <profile-id> "<config-path>"
+```
+
+若 Claude 不在 `/Applications/Claude.app`：
+
+```bash
+CLAUDE_APP="/Applications/YourClaude.app" \
+  ./tunnelctl run claude <profile-id> "<config-path>"
 ```
 
 ## Adding another app
 
-新增 `apps/<app>/launch.sh`，再喺 `tunnelctl` 註冊 app command。共用 WireGuard、proxy ports、watchdog、region configs 仍由 `core/` 管理。
+新增 `apps/<app>/launch.sh`，再喺 `tunnelctl` 註冊 app command。共用 WireGuard、proxy ports、watchdog、imported profiles 仍由 core／TunnelDeck UI 管理。
 
 ## Troubleshooting
 
@@ -147,3 +183,10 @@ tail -f runtime/log/wireproxy_watchdog.log
 ```
 
 請勿同時由兩個 TunnelDeck copies 啟動 wireproxy。如果舊 instance 仍佔用 ports，先從原本位置停止佢。
+
+如果 app 或 in-app browser 顯示 `ERR_PROXY_CONNECTION_FAILED`：
+
+1. 執行 `./tunnelctl status` 及 `./tunnelctl check`
+2. 確認 `127.0.0.1:25344`／`:25345` 正在 listen
+3. 已開啟嘅 Codex／Claude 必須經 TunnelDeck 確認重開一次，先會套用最新 proxy flags
+4. Localhost 測試應使用 bypass；唔應經 VPN proxy
