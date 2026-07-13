@@ -32,6 +32,14 @@ swiftc \
 
 lipo -create "$ARM_BINARY" "$INTEL_BINARY" -output "$MACOS/TunnelDeck"
 cp "$UI_DIR/Resources/Info.plist" "$CONTENTS/Info.plist"
+ICONSET="$UI_DIR/Resources/AppIcon.iconset"
+ICON_ICNS="$UI_DIR/Resources/AppIcon.icns"
+if [ -d "$ICONSET" ]; then
+  iconutil -c icns "$ICONSET" -o "$ICON_ICNS"
+fi
+if [ -f "$ICON_ICNS" ]; then
+  cp "$ICON_ICNS" "$RESOURCES/AppIcon.icns"
+fi
 printf '%s\n' "$PROJECT_ROOT" > "$RESOURCES/project-root.txt"
 chmod +x "$MACOS/TunnelDeck"
 codesign --force --deep --sign - "$APP"

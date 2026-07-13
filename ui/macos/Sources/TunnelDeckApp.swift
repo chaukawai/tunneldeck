@@ -721,23 +721,40 @@ struct ActivityBar: View {
     @EnvironmentObject private var controller: TunnelController
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(alignment: .top, spacing: 10) {
             if controller.busy {
                 ProgressView()
                     .controlSize(.small)
+                    .padding(.top, 2)
             } else {
                 Image(systemName: controller.lastError == nil ? "waveform.path.ecg" : "exclamationmark.triangle.fill")
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(controller.lastError == nil ? DeckColor.mint : DeckColor.amber)
+                    .padding(.top, 2)
             }
 
-            Text(controller.statusMessage)
-                .font(.system(size: 10, design: .monospaced))
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
+            VStack(alignment: .leading, spacing: 4) {
+                if let error = controller.lastError {
+                    Text("Action failed")
+                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                        .tracking(0.8)
+                        .foregroundStyle(DeckColor.amber)
+                    Text(error)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text(controller.statusMessage)
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
 
             Spacer()
 
             Button {
+                controller.clearError()
                 controller.refresh()
             } label: {
                 Label("Refresh", systemImage: "arrow.clockwise")
@@ -747,6 +764,7 @@ struct ActivityBar: View {
             .foregroundStyle(DeckColor.mint)
             .disabled(controller.busy)
         }
+        .frame(minHeight: 44, alignment: .topLeading)
     }
 }
 
@@ -812,8 +830,13 @@ final class TunnelController: ObservableObject {
 
     init() {
         projectRoot = Self.resolveProjectRoot()
+        if let saved = UserDefaults.standard.string(forKey: Self.selectedAppIDKey),
+           !saved.isEmpty {
+            selectedAppID = saved
+        }
         loadCustomApps()
         loadVPNProfiles()
+        restoreSelectedAppIfNeeded()
     }
 
     var selectedApp: AppDescriptor {
@@ -877,6 +900,10 @@ final class TunnelController: ObservableObject {
         profiles.first(where: { $0.id == pendingDeleteProfileID })
     }
 
+    func clearError() {
+        lastError = nil
+    }
+
     func refresh() {
         refreshConfigState()
         proxyRunning = processIsRunning(pidFromDisk())
@@ -890,14 +917,16 @@ final class TunnelController: ObservableObject {
             routedAppIDs.removeAll()
         }
         loadRegisteredApps()
-        if proxyRunning {
-            statusMessage = routedAppIDs.isEmpty
-                ? "Tunnel is live and ready for apps."
-                : "\(routedAppIDs.count) \(routedAppIDs.count == 1 ? "app is" : "apps are") sharing the \(selectedProfileLabel) tunnel."
-        } else if hasConfig {
-            statusMessage = "Route is ready to start."
-        } else {
-            statusMessage = "Import a WireGuard config to continue."
+        if lastError == nil {
+            if proxyRunning {
+                statusMessage = routedAppIDs.isEmpty
+                    ? "Tunnel is live and ready for apps."
+                    : "\(routedAppIDs.count) \(routedAppIDs.count == 1 ? "app is" : "apps are") sharing the \(selectedProfileLabel) tunnel."
+            } else if hasConfig {
+                statusMessage = "Route is ready to start."
+            } else {
+                statusMessage = "Import a WireGuard config to continue."
+            }
         }
     }
 
@@ -980,6 +1009,14 @@ final class TunnelController: ObservableObject {
             statusMessage = "Import a VPN config to continue."
             return
         }
+        if app.kind == .registered, !registeredAppIsInstalled(app) {
+            let name = app.id.replacingOccurrences(of: "registered:", with: "")
+            let path = registeredAppDefaultPaths[name] ?? "its default install location"
+            let message =
+                "\(app.displayName) is not installed at \(path). Select another app in the sidebar, or install \(app.displayName) first."
+            presentError(message)
+            return
+        }
         if app.kind == .registered {
             let registeredID = app.id.replacingOccurrences(of: "registered:", with: "")
             execute(
@@ -1008,10 +1045,42 @@ final class TunnelController: ObservableObject {
 
     func select(_ app: AppDescriptor) {
         selectedAppID = app.id
+        UserDefaults.standard.set(app.id, forKey: Self.selectedAppIDKey)
         lastError = nil
         statusMessage = app.kind == .registered
             ? "\(app.displayName) uses a verified TunnelDeck route."
             : "\(app.displayName) compatibility is not verified."
+    }
+
+    private func registeredAppIsInstalled(_ app: AppDescriptor) -> Bool {
+        let name = app.id.replacingOccurrences(of: "registered:", with: "")
+        guard let path = registeredAppDefaultPaths[name] else { return false }
+        return fileManager.fileExists(atPath: path)
+    }
+
+    private func restoreSelectedAppIfNeeded() {
+        let allApps = registeredApps + customApps
+        if allApps.contains(where: { $0.id == selectedAppID }),
+           selectedApp.kind != .registered || registeredAppIsInstalled(selectedApp) {
+            return
+        }
+
+        if let installed = registeredApps.first(where: registeredAppIsInstalled) {
+            selectedAppID = installed.id
+            UserDefaults.standard.set(installed.id, forKey: Self.selectedAppIDKey)
+            return
+        }
+
+        if let custom = customApps.first {
+            selectedAppID = custom.id
+            UserDefaults.standard.set(custom.id, forKey: Self.selectedAppIDKey)
+            return
+        }
+
+        if let first = registeredApps.first {
+            selectedAppID = first.id
+            UserDefaults.standard.set(first.id, forKey: Self.selectedAppIDKey)
+        }
     }
 
     func selectCustomApplication() {
@@ -1262,8 +1331,11 @@ final class TunnelController: ObservableObject {
             if !(registeredApps + customApps).contains(where: { $0.id == selectedAppID }) {
                 selectedAppID = registeredApps[0].id
             }
+            restoreSelectedAppIfNeeded()
         }
     }
+
+    private static let selectedAppIDKey = "selectedAppID"
 
     private var customAppsURL: URL {
         let base = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -1406,10 +1478,15 @@ final class TunnelController: ObservableObject {
         return kill(pid, 0) == 0
     }
 
+    private func presentError(_ message: String) {
+        lastError = message
+        statusMessage = message
+    }
+
     private func show(_ error: Error) {
         busy = false
-        lastError = error.localizedDescription
-        statusMessage = error.localizedDescription
+        let message = Self.humanizeCommandError(error.localizedDescription)
+        presentError(message)
         refreshConfigState()
         proxyRunning = processIsRunning(pidFromDisk())
         if proxyRunning,
@@ -1417,6 +1494,87 @@ final class TunnelController: ObservableObject {
            profiles.contains(where: { $0.id == activeRegion }) {
             selectedRegion = activeRegion
         }
+    }
+
+    private static func humanizeCommandError(_ raw: String) -> String {
+        let lines = raw
+            .components(separatedBy: .newlines)
+            .map(\.trimmed)
+            .filter { !$0.isEmpty }
+
+        for line in lines {
+            if line.contains("找不到 Codex app") || line.contains("Codex app:") {
+                return "Codex is not installed at /Applications/Codex.app. Select Claude or another app in the sidebar, or install Codex first."
+            }
+            if line.contains("找不到 Claude app") || line.contains("Claude app:") {
+                return "Claude is not installed at /Applications/Claude.app. Select another app in the sidebar, or install Claude first."
+            }
+            if line.contains("Tunnel is already running in region") {
+                return "The tunnel is already live on a different VPN profile. Stop the tunnel, switch profile, then launch again."
+            }
+            if line.contains("找不到 wireproxy") {
+                return "wireproxy is not installed. Run ./tunnelctl install in the TunnelDeck project folder."
+            }
+            if line.contains("Port"), line.contains("已被其他程序佔用") {
+                return "Proxy port is already in use by another app. Run ./tunnelctl stop, or quit the other tunnel first."
+            }
+            if line.contains("未能經 SOCKS5") || line.contains("VPN 未連通") {
+                return "The tunnel started but could not connect through the VPN. Check your WireGuard config and network."
+            }
+            if line.contains("仍然無法保持運行") || line.contains("啟動後立即退出") {
+                return "The app launched but exited immediately. Check runtime/log in the TunnelDeck project folder."
+            }
+            if line.contains("placeholder PrivateKey") {
+                return "This WireGuard config still has a placeholder private key. Export a real config from your VPN provider."
+            }
+            if line.contains("Imported WireGuard config is missing") {
+                return "The imported VPN config file is missing. Import the profile again in TunnelDeck."
+            }
+            if line.contains("wireproxy 啟動失敗") || line.contains("wireproxy 啟動後很快退出") {
+                return "wireproxy failed to start. Check runtime/log/wireproxy.log for details."
+            }
+            if line.contains("SOCKS5 127.0.0.1:25344 未就緒") || line.contains("HTTP 127.0.0.1:25345 未就緒") {
+                return "The local proxy ports are not ready. Stop the tunnel and start it again."
+            }
+            if line.contains("Unsupported app") {
+                return "This app is not registered with TunnelDeck yet."
+            }
+        }
+
+        let cleaned = lines
+            .map { $0.replacingOccurrences(of: "❌ ", with: "") }
+            .filter {
+                !$0.hasPrefix("===")
+                    && !$0.hasPrefix("✅")
+                    && !$0.hasPrefix("wireproxy:")
+                    && !$0.hasPrefix("App:")
+                    && !$0.hasPrefix("Exec:")
+                    && !$0.hasPrefix("SOCKS5:")
+                    && !$0.hasPrefix("HTTP:")
+                    && !$0.hasPrefix("Direct IP:")
+                    && !$0.hasPrefix("Proxy IP:")
+                    && !$0.hasPrefix("注意：")
+                    && !$0.hasPrefix("請用 ")
+            }
+
+        if let summary = cleaned.last(where: {
+            $0.hasPrefix("Stop the")
+                || $0.hasPrefix("Import")
+                || $0.localizedCaseInsensitiveContains("missing")
+                || $0.localizedCaseInsensitiveContains("not found")
+        }) {
+            return summary
+        }
+
+        if let last = cleaned.last, !last.isEmpty {
+            return last
+        }
+
+        if raw.localizedCaseInsensitiveContains("command failed with status") {
+            return "TunnelDeck could not complete the action. Check runtime/log for details."
+        }
+
+        return raw
     }
 
     private func regionLabel(_ id: String) -> String {
@@ -1449,9 +1607,13 @@ final class TunnelController: ObservableObject {
         let data = output.fileHandleForReading.readDataToEndOfFile()
         let errorData = errors.fileHandleForReading.readDataToEndOfFile()
         guard process.terminationStatus == 0 else {
-            let detail = String(data: errorData, encoding: .utf8)?.trimmed
+            let stdout = String(data: data, encoding: .utf8)?.trimmed ?? ""
+            let stderr = String(data: errorData, encoding: .utf8)?.trimmed ?? ""
+            let detail = [stderr, stdout].filter { !$0.isEmpty }.joined(separator: "\n")
             throw DeckError.message(
-                detail?.isEmpty == false ? detail! : "Command failed with status \(process.terminationStatus)."
+                detail.isEmpty
+                    ? "TunnelDeck could not complete the action (exit \(process.terminationStatus))."
+                    : detail
             )
         }
         return String(data: data, encoding: .utf8) ?? ""

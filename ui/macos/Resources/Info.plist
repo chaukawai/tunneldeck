@@ -8,6 +8,8 @@
     <string>TunnelDeck</string>
     <key>CFBundleExecutable</key>
     <string>TunnelDeck</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>local.tunneldeck.app</string>
     <key>CFBundleInfoDictionaryVersion</key>
