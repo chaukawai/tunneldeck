@@ -9,12 +9,26 @@ LOG_FILE="$LOG_DIR/codex-vpn.log"
 
 "$PROJECT_ROOT/core/start_proxy.sh"
 
-CODEX_APP="${CODEX_APP:-/Applications/Codex.app}"
+resolve_codex_app() {
+  if [ -n "${CODEX_APP:-}" ] && [ -d "$CODEX_APP" ]; then
+    printf '%s' "$CODEX_APP"
+    return 0
+  fi
+  for candidate in /Applications/Codex.app /Applications/ChatGPT.app; do
+    if [ -d "$candidate" ]; then
+      printf '%s' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
 
-if [ ! -d "$CODEX_APP" ]; then
-  echo "❌ 找不到 Codex app: $CODEX_APP"
-  echo "請用 CODEX_APP 指定，例如："
-  echo "CODEX_APP=\"/Applications/YourCodex.app\" $0"
+CODEX_APP="$(resolve_codex_app || true)"
+
+if [ -z "$CODEX_APP" ]; then
+  echo "❌ 找不到 Codex app"
+  echo "請安裝 Codex desktop app，或者用 CODEX_APP 指定路徑，例如："
+  echo "CODEX_APP=\"/Applications/ChatGPT.app\" $0"
   exit 1
 fi
 
@@ -40,11 +54,11 @@ echo ""
 # Existing Codex session may ignore new proxy flags and print:
 # "Opening in existing browser session."
 # Always close old instances first so proxy settings apply to a fresh process.
-if pgrep -f "/Applications/Codex.app|Codex Framework|codex app-server" >/dev/null 2>&1; then
+if pgrep -f "$CODEX_APP|Codex Framework|codex app-server" >/dev/null 2>&1; then
   echo "偵測到現有 Codex session，先關閉再重開..."
-  pkill -f "/Applications/Codex.app" >/dev/null 2>&1 || true
+  pkill -f "$CODEX_APP" >/dev/null 2>&1 || true
   for _ in 1 2 3 4 5 6 7 8 9 10; do
-    if ! pgrep -f "/Applications/Codex.app|Codex Framework|codex app-server" >/dev/null 2>&1; then
+    if ! pgrep -f "$CODEX_APP|Codex Framework|codex app-server" >/dev/null 2>&1; then
       break
     fi
     sleep 1

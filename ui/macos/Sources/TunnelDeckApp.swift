@@ -30,6 +30,12 @@ struct AppDescriptor: Identifiable, Hashable, Codable {
 /// Default install path for a registered app, used to detect a running instance
 /// before relaunching it with new proxy settings. Add an entry here when
 /// registering a new app in `apps/<app>/` and `tunnelctl`.
+let registeredAppInstallCandidates: [String: [String]] = [
+    "codex": ["/Applications/Codex.app", "/Applications/ChatGPT.app"],
+    "claude": ["/Applications/Claude.app"]
+]
+
+/// Legacy display fallback for error copy.
 let registeredAppDefaultPaths: [String: String] = [
     "codex": "/Applications/Codex.app",
     "claude": "/Applications/Claude.app"
@@ -1009,20 +1015,34 @@ final class TunnelController: ObservableObject {
             statusMessage = "Import a VPN config to continue."
             return
         }
-        if app.kind == .registered, !registeredAppIsInstalled(app) {
+        if app.kind == .registered, resolvedRegisteredAppPath(for: app) == nil {
             let name = app.id.replacingOccurrences(of: "registered:", with: "")
-            let path = registeredAppDefaultPaths[name] ?? "its default install location"
+            let candidates = registeredAppInstallCandidates[name]?.joined(separator: " or ")
+                ?? registeredAppDefaultPaths[name]
+                ?? "its default install location"
             let message =
-                "\(app.displayName) is not installed at \(path). Select another app in the sidebar, or install \(app.displayName) first."
+                "\(app.displayName) was not found at \(candidates). Select another app in the sidebar, or install \(app.displayName) first."
             presentError(message)
             return
         }
         if app.kind == .registered {
             let registeredID = app.id.replacingOccurrences(of: "registered:", with: "")
+            var environment: [String: String] = [:]
+            if let path = resolvedRegisteredAppPath(for: app) {
+                switch registeredID {
+                case "codex":
+                    environment["CODEX_APP"] = path
+                case "claude":
+                    environment["CLAUDE_APP"] = path
+                default:
+                    break
+                }
+            }
             execute(
                 "Launching \(app.displayName) through \(profile.label)…",
                 arguments: ["run", registeredID, profile.id, profile.configPath],
-                routedAppID: app.id
+                routedAppID: app.id,
+                environment: environment
             )
         } else if let path = app.path {
             execute(
@@ -1034,12 +1054,11 @@ final class TunnelController: ObservableObject {
     }
 
     private func registeredAppIsRunning(_ app: AppDescriptor) -> Bool {
-        let name = app.id.replacingOccurrences(of: "registered:", with: "")
-        guard let defaultPath = registeredAppDefaultPaths[name] else { return false }
-        let appPath = URL(fileURLWithPath: defaultPath).standardizedFileURL.path
+        guard let appPath = resolvedRegisteredAppPath(for: app) else { return false }
+        let normalizedPath = URL(fileURLWithPath: appPath).standardizedFileURL.path
         return NSWorkspace.shared.runningApplications.contains { application in
             guard let executableURL = application.executableURL else { return false }
-            return executableURL.standardizedFileURL.path.hasPrefix(appPath + "/")
+            return executableURL.standardizedFileURL.path.hasPrefix(normalizedPath + "/")
         }
     }
 
@@ -1053,9 +1072,25 @@ final class TunnelController: ObservableObject {
     }
 
     private func registeredAppIsInstalled(_ app: AppDescriptor) -> Bool {
+        resolvedRegisteredAppPath(for: app) != nil
+    }
+
+    private func resolvedRegisteredAppPath(for app: AppDescriptor) -> String? {
         let name = app.id.replacingOccurrences(of: "registered:", with: "")
-        guard let path = registeredAppDefaultPaths[name] else { return false }
-        return fileManager.fileExists(atPath: path)
+        return Self.resolvedRegisteredAppPath(for: name)
+    }
+
+    private static func resolvedRegisteredAppPath(for name: String) -> String? {
+        if let bundleID = registeredAppBundleIdentifiers[name],
+           let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+            return url.path
+        }
+        for candidate in registeredAppInstallCandidates[name] ?? [] {
+            if FileManager.default.fileExists(atPath: candidate) {
+                return candidate
+            }
+        }
+        return nil
     }
 
     private func restoreSelectedAppIfNeeded() {
@@ -1282,7 +1317,8 @@ final class TunnelController: ObservableObject {
     private func execute(
         _ message: String,
         arguments: [String],
-        routedAppID: String? = nil
+        routedAppID: String? = nil,
+        environment: [String: String] = [:]
     ) {
         guard !busy else { return }
         busy = true
@@ -1292,7 +1328,11 @@ final class TunnelController: ObservableObject {
 
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                let output = try Self.runChecked(executable: cli, arguments: arguments).trimmed
+                let output = try Self.runChecked(
+                    executable: cli,
+                    arguments: arguments,
+                    environment: environment
+                ).trimmed
                 Task { @MainActor in
                     self.busy = false
                     if let routedAppID {
@@ -1504,7 +1544,7 @@ final class TunnelController: ObservableObject {
 
         for line in lines {
             if line.contains("找不到 Codex app") || line.contains("Codex app:") {
-                return "Codex is not installed at /Applications/Codex.app. Select Claude or another app in the sidebar, or install Codex first."
+                return "Codex was not found. Install the Codex desktop app (it may appear as ChatGPT.app in /Applications)."
             }
             if line.contains("找不到 Claude app") || line.contains("Claude app:") {
                 return "Claude is not installed at /Applications/Claude.app. Select another app in the sidebar, or install Claude first."
@@ -1593,7 +1633,11 @@ final class TunnelController: ObservableObject {
         return URL(fileURLWithPath: fileManagerCurrentDirectory())
     }
 
-    private nonisolated static func runChecked(executable: URL, arguments: [String]) throws -> String {
+    private nonisolated static func runChecked(
+        executable: URL,
+        arguments: [String],
+        environment: [String: String] = [:]
+    ) throws -> String {
         let process = Process()
         let output = Pipe()
         let errors = Pipe()
@@ -1601,6 +1645,13 @@ final class TunnelController: ObservableObject {
         process.arguments = arguments
         process.standardOutput = output
         process.standardError = errors
+        if !environment.isEmpty {
+            var env = ProcessInfo.processInfo.environment
+            for (key, value) in environment {
+                env[key] = value
+            }
+            process.environment = env
+        }
         try process.run()
         process.waitUntilExit()
 
