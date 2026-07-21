@@ -3,9 +3,10 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-WATCHDOG_PIDFILE="$PROJECT_ROOT/runtime/run/wireproxy_watchdog.pid"
-WATCHDOG_LOG="$PROJECT_ROOT/runtime/log/wireproxy_watchdog.log"
-STATEFILE="$PROJECT_ROOT/runtime/run/wireproxy.state"
+DATA_ROOT="${TUNNELDECK_DATA_DIR:-$PROJECT_ROOT}"
+WATCHDOG_PIDFILE="$DATA_ROOT/runtime/run/wireproxy_watchdog.pid"
+WATCHDOG_LOG="$DATA_ROOT/runtime/log/wireproxy_watchdog.log"
+STATEFILE="$DATA_ROOT/runtime/run/wireproxy.state"
 START_SCRIPT="$SCRIPT_DIR/start_proxy.sh"
 INTERVAL="${WATCHDOG_INTERVAL_SECONDS:-5}"
 FAIL_THRESHOLD="${WATCHDOG_FAIL_THRESHOLD:-2}"
@@ -28,7 +29,7 @@ watchdog_loop() {
   while true; do
     reason=""
 
-    if ! pgrep -f "$PROJECT_ROOT/bin/wireproxy" >/dev/null 2>&1; then
+    if ! pgrep -f "$DATA_ROOT/bin/wireproxy" >/dev/null 2>&1; then
       reason="wireproxy_process_down"
     elif ! nc -z 127.0.0.1 25344 >/dev/null 2>&1; then
       reason="socks5_port_down"

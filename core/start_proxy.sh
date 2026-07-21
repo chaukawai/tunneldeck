@@ -3,10 +3,11 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-RUNTIME_DIR="$PROJECT_ROOT/runtime"
+DATA_ROOT="${TUNNELDECK_DATA_DIR:-$PROJECT_ROOT}"
+RUNTIME_DIR="$DATA_ROOT/runtime"
 PIDFILE="$RUNTIME_DIR/run/wireproxy.pid"
 LOGFILE="$RUNTIME_DIR/log/wireproxy.log"
-LOCAL_WIREPROXY="$PROJECT_ROOT/bin/wireproxy"
+LOCAL_WIREPROXY="$DATA_ROOT/bin/wireproxy"
 RUNTIME_CONF="$RUNTIME_DIR/run/proxy.runtime.conf"
 STATEFILE="$RUNTIME_DIR/run/wireproxy.state"
 WATCHDOG_SCRIPT="$SCRIPT_DIR/proxy_watchdog.sh"

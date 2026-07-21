@@ -8,6 +8,7 @@ APP="$PROJECT_ROOT/dist/TunnelDeck.app"
 CONTENTS="$APP/Contents"
 MACOS="$CONTENTS/MacOS"
 RESOURCES="$CONTENTS/Resources"
+BUNDLED_ROOT="$RESOURCES/tunneldeck"
 MODULE_CACHE="$BUILD_DIR/ModuleCache"
 ARM_BINARY="$BUILD_DIR/TunnelDeck-arm64"
 INTEL_BINARY="$BUILD_DIR/TunnelDeck-x86_64"
@@ -35,12 +36,24 @@ cp "$UI_DIR/Resources/Info.plist" "$CONTENTS/Info.plist"
 ICONSET="$UI_DIR/Resources/AppIcon.iconset"
 ICON_ICNS="$UI_DIR/Resources/AppIcon.icns"
 if [ -d "$ICONSET" ]; then
-  iconutil -c icns "$ICONSET" -o "$ICON_ICNS"
+  if ! iconutil -c icns "$ICONSET" -o "$ICON_ICNS"; then
+    echo "⚠️  AppIcon.iconset is invalid; using the existing AppIcon.icns"
+  fi
 fi
 if [ -f "$ICON_ICNS" ]; then
   cp "$ICON_ICNS" "$RESOURCES/AppIcon.icns"
 fi
-printf '%s\n' "$PROJECT_ROOT" > "$RESOURCES/project-root.txt"
+
+# Ship the control scripts with the app. This avoids baking the build machine's
+# absolute repository path into the bundle, so a copied app works on another Mac.
+mkdir -p "$BUNDLED_ROOT"
+cp "$PROJECT_ROOT/tunnelctl" "$BUNDLED_ROOT/tunnelctl"
+cp -R "$PROJECT_ROOT/core" "$BUNDLED_ROOT/core"
+cp -R "$PROJECT_ROOT/apps" "$BUNDLED_ROOT/apps"
+chmod +x "$BUNDLED_ROOT/tunnelctl" "$BUNDLED_ROOT"/core/*.sh "$BUNDLED_ROOT"/apps/*/*.sh
+# Older builds stored the absolute source checkout in this file. It is no longer
+# used and must not be included in a distributable app.
+rm -f "$RESOURCES/project-root.txt"
 chmod +x "$MACOS/TunnelDeck"
 codesign --force --deep --sign - "$APP"
 

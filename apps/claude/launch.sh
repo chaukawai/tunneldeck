@@ -3,7 +3,8 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-LOG_DIR="$PROJECT_ROOT/runtime/log"
+DATA_ROOT="${TUNNELDECK_DATA_DIR:-$PROJECT_ROOT}"
+LOG_DIR="$DATA_ROOT/runtime/log"
 mkdir -p "$LOG_DIR"
 LOG_FILE="$LOG_DIR/claude-vpn.log"
 

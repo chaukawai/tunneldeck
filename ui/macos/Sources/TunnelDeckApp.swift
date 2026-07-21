@@ -832,10 +832,12 @@ final class TunnelController: ObservableObject {
     @Published var lastError: String?
 
     let projectRoot: URL
+    let dataRoot: URL
     private let fileManager = FileManager.default
 
     init() {
         projectRoot = Self.resolveProjectRoot()
+        dataRoot = Self.resolveDataRoot()
         if let saved = UserDefaults.standard.string(forKey: Self.selectedAppIDKey),
            !saved.isEmpty {
             selectedAppID = saved
@@ -1325,13 +1327,14 @@ final class TunnelController: ObservableObject {
         lastError = nil
         statusMessage = message
         let cli = projectRoot.appendingPathComponent("tunnelctl")
+        let commandEnvironment = self.commandEnvironment.merging(environment) { _, new in new }
 
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 let output = try Self.runChecked(
                     executable: cli,
                     arguments: arguments,
-                    environment: environment
+                    environment: commandEnvironment
                 ).trimmed
                 Task { @MainActor in
                     self.busy = false
@@ -1353,7 +1356,11 @@ final class TunnelController: ObservableObject {
     private func loadRegisteredApps() {
         let cli = projectRoot.appendingPathComponent("tunnelctl")
         guard fileManager.isExecutableFile(atPath: cli.path),
-              let output = try? Self.runChecked(executable: cli, arguments: ["apps"]) else { return }
+              let output = try? Self.runChecked(
+                executable: cli,
+                arguments: ["apps"],
+                environment: commandEnvironment
+              ) else { return }
         let discovered = output
             .split(separator: "\n")
             .map(String.init)
@@ -1499,13 +1506,13 @@ final class TunnelController: ObservableObject {
     }
 
     private func pidFromDisk() -> Int32? {
-        let file = projectRoot.appendingPathComponent("runtime/run/wireproxy.pid")
+        let file = dataRoot.appendingPathComponent("runtime/run/wireproxy.pid")
         guard let value = try? String(contentsOf: file, encoding: .utf8) else { return nil }
         return Int32(value.trimmed)
     }
 
     private func activeRegionFromDisk() -> String? {
-        let file = projectRoot.appendingPathComponent("runtime/run/wireproxy.state")
+        let file = dataRoot.appendingPathComponent("runtime/run/wireproxy.state")
         guard let value = try? String(contentsOf: file, encoding: .utf8) else { return nil }
         return value
             .split(separator: "\n")
@@ -1553,7 +1560,7 @@ final class TunnelController: ObservableObject {
                 return "The tunnel is already live on a different VPN profile. Stop the tunnel, switch profile, then launch again."
             }
             if line.contains("找不到 wireproxy") {
-                return "wireproxy is not installed. Run ./tunnelctl install in the TunnelDeck project folder."
+                return "wireproxy is not installed. In Terminal, run ./tunnelctl install from the TunnelDeck project, then rebuild the app."
             }
             if line.contains("Port"), line.contains("已被其他程序佔用") {
                 return "Proxy port is already in use by another app. Run ./tunnelctl stop, or quit the other tunnel first."
@@ -1562,7 +1569,7 @@ final class TunnelController: ObservableObject {
                 return "The tunnel started but could not connect through the VPN. Check your WireGuard config and network."
             }
             if line.contains("仍然無法保持運行") || line.contains("啟動後立即退出") {
-                return "The app launched but exited immediately. Check runtime/log in the TunnelDeck project folder."
+                return "The app launched but exited immediately. Check TunnelDeck logs in Application Support."
             }
             if line.contains("placeholder PrivateKey") {
                 return "This WireGuard config still has a placeholder private key. Export a real config from your VPN provider."
@@ -1571,7 +1578,7 @@ final class TunnelController: ObservableObject {
                 return "The imported VPN config file is missing. Import the profile again in TunnelDeck."
             }
             if line.contains("wireproxy 啟動失敗") || line.contains("wireproxy 啟動後很快退出") {
-                return "wireproxy failed to start. Check runtime/log/wireproxy.log for details."
+                return "wireproxy failed to start. Check TunnelDeck logs in Application Support."
             }
             if line.contains("SOCKS5 127.0.0.1:25344 未就緒") || line.contains("HTTP 127.0.0.1:25345 未就緒") {
                 return "The local proxy ports are not ready. Stop the tunnel and start it again."
@@ -1625,12 +1632,25 @@ final class TunnelController: ObservableObject {
         if let override = ProcessInfo.processInfo.environment["TUNNELDECK_ROOT"], !override.isEmpty {
             return URL(fileURLWithPath: override).standardizedFileURL
         }
+        if let bundledRoot = Bundle.main.resourceURL?.appendingPathComponent("tunneldeck"),
+           FileManager.default.isExecutableFile(atPath: bundledRoot.appendingPathComponent("tunnelctl").path) {
+            return bundledRoot
+        }
         if let bundled = Bundle.main.url(forResource: "project-root", withExtension: "txt"),
            let value = try? String(contentsOf: bundled, encoding: .utf8),
            !value.trimmed.isEmpty {
             return URL(fileURLWithPath: value.trimmed).standardizedFileURL
         }
         return URL(fileURLWithPath: fileManagerCurrentDirectory())
+    }
+
+    private static func resolveDataRoot() -> URL {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return support.appendingPathComponent("TunnelDeck", isDirectory: true)
+    }
+
+    private var commandEnvironment: [String: String] {
+        ["TUNNELDECK_DATA_DIR": dataRoot.path]
     }
 
     private nonisolated static func runChecked(

@@ -3,7 +3,8 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-BIN_DIR="$PROJECT_ROOT/bin"
+DATA_ROOT="${TUNNELDECK_DATA_DIR:-$PROJECT_ROOT}"
+BIN_DIR="$DATA_ROOT/bin"
 mkdir -p "$BIN_DIR"
 
 OS="$(uname -s)"
