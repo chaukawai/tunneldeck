@@ -7,8 +7,8 @@ TunnelDeck 係一個 macOS per-app VPN launcher：本機及其他程式維持原
 | Item | Current snapshot |
 |---|---|
 | App version | `0.1.0` (build `1`) |
-| Snapshot date | `2026-07-09` |
-| Source baseline | `d48f149` |
+| Snapshot date | `2026-07-21` |
+| Source baseline | `e3e393b` |
 | macOS | macOS 13+ |
 | Architectures | Apple Silicon `arm64` + Intel `x86_64` |
 | Verified apps | Codex、Claude |
@@ -45,6 +45,16 @@ tunneldeck/
 │   └── custom/            # User-selected app launcher
 ├── ui/macos/              # 原生 SwiftUI 控制台
 ├── bin/                   # wireproxy binary（不納入 Git）
+└── runtime/
+    ├── log/
+    └── run/
+```
+
+`bin/` 與 `runtime/` 只適用於由 project folder 執行 CLI。從 `.app` 啟動時，TunnelDeck 會將可寫資料放於：
+
+```text
+~/Library/Application Support/TunnelDeck/
+├── bin/                  # wireproxy（如由 app runtime 使用）
 └── runtime/
     ├── log/
     └── run/
@@ -125,7 +135,19 @@ TunnelDeck 提供原生 SwiftUI dashboard，設計語言取自 route topology：
 dist/TunnelDeck.app
 ```
 
-App 會自動讀取 `apps/` 中已註冊的 integration。Build 為 Apple Silicon + Intel universal binary，最低支援 macOS 13。
+Build 後，`.app` 會包含 `tunnelctl`、`core/` 與 `apps/` 控制 scripts；不會記錄 build machine 的絕對 project path。可將 `TunnelDeck.app` 壓縮成 zip 交付，接收者毋須設定 `TUNNELDECK_ROOT`。
+
+目前 `wireproxy` 不會納入 Git 或 app bundle。若接收者未在系統安裝 `wireproxy`，最可靠的流程是 clone project 後自行安裝並 build：
+
+```bash
+git clone https://github.com/chaukawai/tunneldeck.git
+cd tunneldeck
+./tunnelctl install
+./tunnelctl build-ui
+open dist/TunnelDeck.app
+```
+
+App 會自動讀取 build 時已註冊的 integrations。Build 為 Apple Silicon + Intel universal binary，最低支援 macOS 13。
 
 Sidebar 將應用程式分為：
 
@@ -180,6 +202,13 @@ CLAUDE_APP="/Applications/YourClaude.app" \
 ./tunnelctl status
 tail -f runtime/log/wireproxy.log
 tail -f runtime/log/wireproxy_watchdog.log
+```
+
+若由 `TunnelDeck.app` 啟動，logs 改為：
+
+```bash
+tail -f "$HOME/Library/Application Support/TunnelDeck/runtime/log/wireproxy.log"
+tail -f "$HOME/Library/Application Support/TunnelDeck/runtime/log/wireproxy_watchdog.log"
 ```
 
 請勿同時由兩個 TunnelDeck copies 啟動 wireproxy。如果舊 instance 仍佔用 ports，先從原本位置停止佢。
