@@ -824,6 +824,7 @@ final class TunnelController: ObservableObject {
         didSet { refreshConfigState() }
     }
     @Published var proxyRunning = false
+    @Published var wireproxyInstalled = false
     @Published var hasConfig = false
     @Published var busy = false
     @Published var directIP = "Not checked"
@@ -834,6 +835,7 @@ final class TunnelController: ObservableObject {
     let projectRoot: URL
     let dataRoot: URL
     private let fileManager = FileManager.default
+    private var hasAttemptedWireproxyInstall = false
 
     init() {
         projectRoot = Self.resolveProjectRoot()
@@ -914,6 +916,12 @@ final class TunnelController: ObservableObject {
 
     func refresh() {
         refreshConfigState()
+        wireproxyInstalled = isWireproxyAvailable()
+        if !wireproxyInstalled && !hasAttemptedWireproxyInstall {
+            hasAttemptedWireproxyInstall = true
+            installWireproxy()
+            return
+        }
         proxyRunning = processIsRunning(pidFromDisk())
         if proxyRunning,
            let activeRegion = activeRegionFromDisk(),
@@ -955,7 +963,44 @@ final class TunnelController: ObservableObject {
             statusMessage = "Import a VPN config to continue."
             return
         }
+        guard wireproxyInstalled else {
+            statusMessage = "Preparing Wireproxy. Try starting the tunnel again shortly."
+            return
+        }
         execute("Starting \(profile.label) tunnel…", arguments: ["start", profile.id, profile.configPath])
+    }
+
+    private func installWireproxy() {
+        guard !busy else { return }
+        busy = true
+        lastError = nil
+        statusMessage = "Preparing Wireproxy for this Mac…"
+        let cli = projectRoot.appendingPathComponent("tunnelctl")
+        let commandEnvironment = self.commandEnvironment
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                _ = try Self.runChecked(
+                    executable: cli,
+                    arguments: ["install"],
+                    environment: commandEnvironment
+                )
+                Task { @MainActor in
+                    self.wireproxyInstalled = self.isWireproxyAvailable()
+                    self.busy = false
+                    guard self.wireproxyInstalled else {
+                        self.presentError("Wireproxy was downloaded but could not be prepared. Try again.")
+                        return
+                    }
+                    self.statusMessage = self.hasConfig
+                        ? "Wireproxy is ready. Start the tunnel when you are ready."
+                        : "Wireproxy is ready. Import a WireGuard config to continue."
+                    self.refresh()
+                }
+            } catch {
+                Task { @MainActor in self.show(error) }
+            }
+        }
     }
 
     func stopProxy() {
@@ -1511,6 +1556,17 @@ final class TunnelController: ObservableObject {
         return Int32(value.trimmed)
     }
 
+    private func isWireproxyAvailable() -> Bool {
+        let managedBinary = dataRoot.appendingPathComponent("bin/wireproxy").path
+        let commonInstallLocations = [
+            "/opt/homebrew/bin/wireproxy",
+            "/usr/local/bin/wireproxy",
+            "/usr/bin/wireproxy"
+        ]
+        return fileManager.isExecutableFile(atPath: managedBinary)
+            || commonInstallLocations.contains(where: fileManager.isExecutableFile(atPath:))
+    }
+
     private func activeRegionFromDisk() -> String? {
         let file = dataRoot.appendingPathComponent("runtime/run/wireproxy.state")
         guard let value = try? String(contentsOf: file, encoding: .utf8) else { return nil }
@@ -1560,7 +1616,7 @@ final class TunnelController: ObservableObject {
                 return "The tunnel is already live on a different VPN profile. Stop the tunnel, switch profile, then launch again."
             }
             if line.contains("找不到 wireproxy") {
-                return "wireproxy is not installed. In Terminal, run ./tunnelctl install from the TunnelDeck project, then rebuild the app."
+                return "Wireproxy could not be prepared. Check your internet connection, then reopen TunnelDeck."
             }
             if line.contains("Port"), line.contains("已被其他程序佔用") {
                 return "Proxy port is already in use by another app. Run ./tunnelctl stop, or quit the other tunnel first."

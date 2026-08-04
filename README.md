@@ -137,7 +137,9 @@ dist/TunnelDeck.app
 
 Build 後，`.app` 會包含 `tunnelctl`、`core/` 與 `apps/` 控制 scripts；不會記錄 build machine 的絕對 project path。可將 `TunnelDeck.app` 壓縮成 zip 交付，接收者毋須設定 `TUNNELDECK_ROOT`。
 
-目前 `wireproxy` 不會納入 Git 或 app bundle。若接收者未在系統安裝 `wireproxy`，最可靠的流程是 clone project 後自行安裝並 build：
+目前 `wireproxy` 不會納入 Git 或 app bundle。首次開啟 app 時，TunnelDeck 會自動下載指定版本、驗證 checksum，並安裝到自己的 Application Support 資料夾。完成後會顯示 route 已準備好；VPN 必須由使用者按 `Start tunnel` 才會連線。
+
+如要以 CLI 使用或自行 build，則可用：
 
 ```bash
 git clone https://github.com/chaukawai/tunneldeck.git
@@ -146,6 +148,7 @@ cd tunneldeck
 ./tunnelctl build-ui
 open dist/TunnelDeck.app
 ```
+
 
 App 會自動讀取 build 時已註冊的 integrations。Build 為 Apple Silicon + Intel universal binary，最低支援 macOS 13。
 
