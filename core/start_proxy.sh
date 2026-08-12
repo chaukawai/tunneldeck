@@ -8,6 +8,11 @@ RUNTIME_DIR="$DATA_ROOT/runtime"
 PIDFILE="$RUNTIME_DIR/run/wireproxy.pid"
 LOGFILE="$RUNTIME_DIR/log/wireproxy.log"
 LOCAL_WIREPROXY="$DATA_ROOT/bin/wireproxy"
+case "$(uname -m)" in
+  arm64) BUNDLED_WIREPROXY="$PROJECT_ROOT/bin/wireproxy-arm64" ;;
+  x86_64) BUNDLED_WIREPROXY="$PROJECT_ROOT/bin/wireproxy-x86_64" ;;
+  *) BUNDLED_WIREPROXY="" ;;
+esac
 RUNTIME_CONF="$RUNTIME_DIR/run/proxy.runtime.conf"
 STATEFILE="$RUNTIME_DIR/run/wireproxy.state"
 WATCHDOG_SCRIPT="$SCRIPT_DIR/proxy_watchdog.sh"
@@ -19,6 +24,8 @@ echo "=== TunnelDeck Surfshark proxy start ==="
 
 if [ -x "$LOCAL_WIREPROXY" ]; then
   WIREPROXY="$LOCAL_WIREPROXY"
+elif [ -n "$BUNDLED_WIREPROXY" ] && [ -x "$BUNDLED_WIREPROXY" ]; then
+  WIREPROXY="$BUNDLED_WIREPROXY"
 elif command -v wireproxy >/dev/null 2>&1; then
   WIREPROXY="$(command -v wireproxy)"
 else

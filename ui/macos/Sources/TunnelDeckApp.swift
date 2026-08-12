@@ -1558,12 +1558,20 @@ final class TunnelController: ObservableObject {
 
     private func isWireproxyAvailable() -> Bool {
         let managedBinary = dataRoot.appendingPathComponent("bin/wireproxy").path
+        #if arch(arm64)
+        let bundledBinary = projectRoot.appendingPathComponent("bin/wireproxy-arm64").path
+        #elseif arch(x86_64)
+        let bundledBinary = projectRoot.appendingPathComponent("bin/wireproxy-x86_64").path
+        #else
+        let bundledBinary = ""
+        #endif
         let commonInstallLocations = [
             "/opt/homebrew/bin/wireproxy",
             "/usr/local/bin/wireproxy",
             "/usr/bin/wireproxy"
         ]
         return fileManager.isExecutableFile(atPath: managedBinary)
+            || fileManager.isExecutableFile(atPath: bundledBinary)
             || commonInstallLocations.contains(where: fileManager.isExecutableFile(atPath:))
     }
 

@@ -4,11 +4,12 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 DATA_ROOT="${TUNNELDECK_DATA_DIR:-$PROJECT_ROOT}"
-BIN_DIR="$DATA_ROOT/bin"
+DESTINATION="${WIREPROXY_DESTINATION:-$DATA_ROOT/bin/wireproxy}"
+BIN_DIR="$(dirname "$DESTINATION")"
 mkdir -p "$BIN_DIR"
 
 OS="$(uname -s)"
-ARCH="$(uname -m)"
+ARCH="${WIREPROXY_ARCH:-$(uname -m)}"
 
 if [ "$OS" != "Darwin" ]; then
   echo "❌ 只支援 macOS / Darwin"
@@ -84,10 +85,10 @@ if [ -z "$FOUND" ]; then
   exit 1
 fi
 
-cp "$FOUND" "$BIN_DIR/wireproxy"
-chmod +x "$BIN_DIR/wireproxy"
+cp "$FOUND" "$DESTINATION"
+chmod +x "$DESTINATION"
 
-"$BIN_DIR/wireproxy" -v || true
+"$DESTINATION" -v || true
 
-echo "✅ Installed: $BIN_DIR/wireproxy"
+echo "✅ Installed: $DESTINATION"
 echo "下一步：./tunnelctl start"

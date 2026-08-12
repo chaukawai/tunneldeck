@@ -135,9 +135,32 @@ TunnelDeck 提供原生 SwiftUI dashboard，設計語言取自 route topology：
 dist/TunnelDeck.app
 ```
 
+`build-ui` 只會 build 原生 app，適合開發者在本機測試或直接打開：
+
+```bash
+./tunnelctl build-ui
+open dist/TunnelDeck.app
+```
+
+`package-ui` 會先 build app，再建立可雙擊安裝的 macOS package，適合派發給一般使用者：
+
+```bash
+./tunnelctl package-ui
+```
+
+開發人員如想用簡單 GUI 選單處理常用操作，可在 Finder 雙擊 `menu`，或在 project folder 執行：
+
+```bash
+./menu
+```
+
+選單提供 Build app、Build installer、Open built app、Verify bundle 與 Show tunnel status。由 Terminal／Finder 啟動時，`menu` 會自動最小化 Terminal，完成後用 GUI dialog 顯示結果；如要保留 Terminal，可用 `MENU_KEEP_TERMINAL=1 ./menu`。`tunnelctl` 保持為一般 command-line interface；執行 `./tunnelctl` 只會顯示 Usage。
+
+Build app 或 Build installer 前，請先完全 Quit `TunnelDeck.app`。macOS 不應在 app 正在運行時覆寫它的 bundle；menu 會顯示明確提示，關閉 app 後再重試即可。
+
 Build 後，`.app` 會包含 `tunnelctl`、`core/` 與 `apps/` 控制 scripts；不會記錄 build machine 的絕對 project path。可將 `TunnelDeck.app` 壓縮成 zip 交付，接收者毋須設定 `TUNNELDECK_ROOT`。
 
-目前 `wireproxy` 不會納入 Git 或 app bundle。首次開啟 app 時，TunnelDeck 會自動下載指定版本、驗證 checksum，並安裝到自己的 Application Support 資料夾。完成後會顯示 route 已準備好；VPN 必須由使用者按 `Start tunnel` 才會連線。
+`wireproxy` 不會納入 Git，但每次 build 會下載指定版本、驗證 checksum，並將 Apple Silicon 與 Intel 版本直接放入 `.app`。所以接收者首次開啟 app 不需要 Swift、Xcode、Terminal、Homebrew、Go 或網絡下載；VPN 仍必須由使用者按 `Start tunnel` 才會連線。
 
 如要以 CLI 使用或自行 build，則可用：
 
@@ -151,6 +174,18 @@ open dist/TunnelDeck.app
 
 
 App 會自動讀取 build 時已註冊的 integrations。Build 為 Apple Silicon + Intel universal binary，最低支援 macOS 13。
+
+### Double-click installer
+
+如要交付給不熟悉 Swift 或 Terminal 的使用者，build `.pkg` installer：
+
+```bash
+./tunnelctl package-ui
+```
+
+輸出在 `dist/TunnelDeck-0.1.0.pkg`。一般使用者應下載這個檔案，而不是 clone repo：只需雙擊 `.pkg`，按 macOS Installer 的步驟安裝，app 會放到 `/Applications/TunnelDeck.app`，然後一 click app 即可使用，毋須 Swift、Xcode、Terminal 或 build。
+
+目前 installer 尚未以 Apple Developer ID notarize；要避免其他 Mac 的 Gatekeeper 警告，需在 release 前加入 Developer ID Application／Installer certificate 和 Apple notarization。
 
 Sidebar 將應用程式分為：
 

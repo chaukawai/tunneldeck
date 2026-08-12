@@ -24,12 +24,30 @@ Commands:
   observe <app>           Monitor an app connection
   ui                      Open the TunnelDeck macOS app
   build-ui                Build the TunnelDeck macOS app
+  package-ui              Build a double-click macOS installer package
+  verify-ui               Verify the built macOS app bundle
   apps                    List supported applications
   install                 Install the wireproxy binary
 EOF
 }
 
 command="${1:-}"
+
+verify_ui() {
+  app_bundle="$PROJECT_ROOT/dist/TunnelDeck.app"
+  if [ ! -d "$app_bundle" ]; then
+    echo "TunnelDeck.app is not built. Run: ./tunnelctl build-ui" >&2
+    exit 1
+  fi
+
+  for file in "$PROJECT_ROOT/tunnelctl" "$PROJECT_ROOT"/core/*.sh "$PROJECT_ROOT"/apps/*/*.sh "$PROJECT_ROOT/ui/macos/build_app.sh" "$PROJECT_ROOT/ui/macos/package_app.sh"; do
+    bash -n "$file"
+  done
+  plutil -lint "$PROJECT_ROOT/ui/macos/Resources/Info.plist" "$app_bundle/Contents/Info.plist"
+  lipo -archs "$app_bundle/Contents/MacOS/TunnelDeck"
+  codesign --verify --deep --strict "$app_bundle"
+  echo "✅ TunnelDeck.app verification passed."
+}
 
 case "$command" in
   start)
@@ -101,6 +119,12 @@ case "$command" in
     ;;
   build-ui)
     "$PROJECT_ROOT/ui/macos/build_app.sh"
+    ;;
+  package-ui)
+    "$PROJECT_ROOT/ui/macos/package_app.sh"
+    ;;
+  verify-ui)
+    verify_ui
     ;;
   apps)
     find "$APPS" -mindepth 1 -maxdepth 1 -type d ! -name custom -exec basename {} \; | sort
