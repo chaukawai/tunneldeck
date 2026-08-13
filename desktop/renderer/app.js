@@ -15,6 +15,7 @@ const elements = {
   profileEyebrow: document.querySelector("#profile-eyebrow"),
   profileName: document.querySelector("#profile-name"),
   tunnelState: document.querySelector("#tunnel-state"),
+  destinationIcon: document.querySelector("#destination-icon"),
   destinationName: document.querySelector("#destination-name"),
   compatibility: document.querySelector("#compatibility-label"),
   profileAction: document.querySelector("#profile-action"),
@@ -47,6 +48,7 @@ function render(next) {
   state = next;
   const profile = state.profiles.find((item) => item.id === state.selectedProfileId);
   const selectedApp = state.selectedApp;
+  const cliSelected = selectedApp?.launchMode === "cli";
   const live = state.tunnel.healthy;
   const degraded = state.tunnel.degraded;
   const update = state.update;
@@ -55,9 +57,12 @@ function render(next) {
   elements.platform.textContent = state.platform === "darwin" ? "macOS" : state.platform === "win32" ? "Windows" : state.platform;
   elements.originName.textContent = state.platform === "win32" ? "This PC" : "This Mac";
   elements.appEyebrow.textContent = selectedApp?.displayName || "selected app";
+  elements.destinationIcon.textContent = cliSelected ? ">_" : "⌘";
   elements.destinationName.textContent = selectedApp?.displayName || "Select app";
   elements.compatibility.textContent = selectedApp?.compatibilityLabel || "Compatibility not verified";
-  elements.routeCopy.textContent = selectedApp
+  elements.routeCopy.textContent = cliSelected
+    ? "Only Codex CLI sessions opened by TunnelDeck receive the private route settings. Everything else stays on the usual network."
+    : selectedApp
     ? `Only ${selectedApp.displayName} receives the private route settings. Everything else stays on the usual network.`
     : "Select an application to use the private route.";
 
@@ -100,7 +105,20 @@ function render(next) {
     const button = document.createElement("button");
     button.className = `app-item ${selectedApp?.id === app.id ? "selected" : ""}`;
     button.disabled = !app.path;
-    button.innerHTML = `<i>⌘</i><span><b>${app.displayName}</b><small>${app.path ? "Verified route" : "Not installed"}</small></span>`;
+    button.setAttribute("aria-label", app.path
+      ? `Select ${app.displayName}, ${app.launchMode === "cli" ? "automatically detected" : "verified route"}`
+      : `${app.displayName}, not detected`);
+    const icon = document.createElement("i");
+    icon.textContent = app.launchMode === "cli" ? ">_" : "⌘";
+    const copy = document.createElement("span");
+    const name = document.createElement("b");
+    name.textContent = app.displayName;
+    const label = document.createElement("small");
+    label.textContent = app.path
+      ? app.launchMode === "cli" ? "Auto-detected" : "Verified route"
+      : app.launchMode === "cli" ? "Not detected" : "Not installed";
+    copy.append(name, label);
+    button.append(icon, copy);
     button.addEventListener("click", () => perform("Selecting application…", () => window.tunnelDeck.selectRegisteredApp(app.id)));
     elements.registeredApps.append(button);
   }
@@ -144,7 +162,12 @@ function render(next) {
   elements.tunnelAction.querySelector("span").textContent = state.tunnel.running ? "Disconnect routed applications" : profile ? `Connect through ${profile.label}` : "Import a VPN profile first";
   elements.profileAction.querySelector("b").textContent = profile ? "VPN profile ready" : "Import VPN config";
   elements.profileAction.querySelector("span").textContent = profile ? `${profile.label} is available` : "Choose a WireGuard .conf file";
-  elements.launchAction.querySelector("b").textContent = selectedApp ? `Launch ${selectedApp.displayName}` : "Launch selected app";
+  elements.launchAction.querySelector("b").textContent = cliSelected
+    ? "Open Codex CLI"
+    : selectedApp ? `Launch ${selectedApp.displayName}` : "Launch selected app";
+  elements.launchAction.querySelector("span").textContent = cliSelected
+    ? "Choose a project folder"
+    : "Add to the shared route";
   elements.launchAction.disabled = busy || !live || !selectedApp?.path;
   elements.tunnelAction.disabled = busy || (!state.tunnel.running && !profile);
   elements.profileAction.disabled = busy;
@@ -161,6 +184,7 @@ function render(next) {
   }
   if (!busy) {
     if (degraded) setActivity("Route degraded", "Wireproxy is running, but one or both local proxy ports are unavailable.", true);
+    else if (live && cliSelected) setActivity("Route live", "Codex CLI was detected. Open it in a project folder when ready.");
     else if (live) setActivity("Route live", `${profile?.label || "Selected"} tunnel is ready for applications.`);
     else if (profile) setActivity("Route ready", "Start the tunnel when you are ready.");
     else setActivity("Profile required", "Import a WireGuard config to continue.");
@@ -214,7 +238,7 @@ document.addEventListener("keydown", (event) => {
 });
 elements.tunnelAction.addEventListener("click", () => perform(state?.tunnel.running ? "Stopping tunnel…" : "Starting tunnel…", state?.tunnel.running ? window.tunnelDeck.stopTunnel : window.tunnelDeck.startTunnel));
 elements.selectCustom.addEventListener("click", () => perform("Selecting application…", window.tunnelDeck.selectCustomApp));
-elements.launchAction.addEventListener("click", () => perform("Launching selected app…", window.tunnelDeck.launchApp));
+elements.launchAction.addEventListener("click", () => perform(state?.selectedApp?.launchMode === "cli" ? "Opening Codex CLI…" : "Launching selected app…", window.tunnelDeck.launchApp));
 elements.refreshAction.addEventListener("click", () => perform("Refreshing route…", window.tunnelDeck.getState));
 elements.openLogs.addEventListener("click", () => perform("Opening logs…", async () => {
   await window.tunnelDeck.openLogs();

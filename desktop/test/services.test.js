@@ -5,6 +5,7 @@ const path = require("node:path");
 const test = require("node:test");
 const { ConfigStore } = require("../main/services/config-store");
 const { AppStore } = require("../main/services/app-store");
+const { detectCodexCli, registeredApps } = require("../main/services/app-launcher");
 const {
   UpdateService,
   googleDriveDownloadUrl,
@@ -74,6 +75,37 @@ test("AppStore persists one entry per custom application", (t) => {
   assert.equal(store.load().length, 1);
   store.remove(first.id);
   assert.deepEqual(store.load(), []);
+});
+
+test("Codex CLI is auto-detected from the process path", (t) => {
+  const root = temporaryDirectory(t);
+  const executableName = process.platform === "win32" ? "codex.cmd" : "codex";
+  const executablePath = path.join(root, executableName);
+  fs.writeFileSync(executablePath, process.platform === "win32" ? "@echo off\r\n" : "#!/bin/sh\n");
+  fs.chmodSync(executablePath, 0o700);
+
+  assert.equal(detectCodexCli({
+    platform: process.platform,
+    environment: { PATH: root },
+    homeDirectory: path.join(root, "empty-home")
+  }), executablePath);
+});
+
+test("Codex CLI appears as a verified registered integration", (t) => {
+  const root = temporaryDirectory(t);
+  const executablePath = path.join(root, process.platform === "win32" ? "codex.cmd" : "codex");
+  fs.writeFileSync(executablePath, "test");
+  const apps = registeredApps({
+    platform: process.platform === "win32" ? "win32" : "darwin",
+    environment: { PATH: root },
+    homeDirectory: path.join(root, "empty-home")
+  });
+  const integration = apps.find((app) => app.id === "registered:codex-cli");
+
+  assert.equal(integration.displayName, "Codex CLI");
+  assert.equal(integration.launchMode, "cli");
+  assert.equal(integration.path, executablePath);
+  assert.equal(integration.compatibilityLabel, "Verified CLI route");
 });
 
 test("Google Drive share links become public file download URLs", () => {

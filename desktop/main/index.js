@@ -82,7 +82,10 @@ async function getState() {
   const apps = registeredApps();
   const customApps = appStore.load();
   const allApps = [...apps, ...customApps];
-  if (!allApps.some((candidate) => candidate.id === selectedApp?.id)) {
+  const refreshedSelection = allApps.find((candidate) => candidate.id === selectedApp?.id);
+  if (refreshedSelection) {
+    selectedApp = refreshedSelection;
+  } else {
     selectedApp = apps.find((candidate) => candidate.path) || customApps[0] || apps[0] || null;
   }
   return {
@@ -217,6 +220,21 @@ ipcMain.handle("app:launch", async () => {
   const tunnel = await tunnelManager.status();
   if (!tunnel.healthy) throw new Error("Start a healthy tunnel before launching the selected app.");
   if (!selectedApp) throw new Error("Select an application first.");
+  if (!selectedApp.path) throw new Error(`${selectedApp.displayName} was not detected on this device.`);
+  if (selectedApp.launchMode === "cli") {
+    const result = await dialog.showOpenDialog(window, {
+      title: "Choose a project folder for Codex CLI",
+      defaultPath: app.getPath("documents"),
+      buttonLabel: "Open Codex CLI",
+      properties: ["openDirectory"]
+    });
+    if (result.canceled || !result.filePaths[0]) return getState();
+    launch(selectedApp, {
+      workingDirectory: result.filePaths[0],
+      launcherDirectory: path.join(app.getPath("userData"), "runtime", "launchers")
+    });
+    return { ...(await getState()), notice: `Codex CLI opened in ${path.basename(result.filePaths[0])}.` };
+  }
   if (isRunning(selectedApp)) {
     const result = await dialog.showMessageBox(window, {
       type: "warning",

@@ -7,11 +7,11 @@ TunnelDeck 係一個 macOS／Windows per-app private routing desktop app。佢�
 | Item | Current snapshot |
 |---|---|
 | App version | `0.2.0` |
-| Snapshot date | `2026-08-12` |
+| Snapshot date | `2026-08-13` |
 | Shared UI | Electron，macOS／Windows 共用 codebase |
 | macOS package | Universal Apple Silicon + Intel，macOS 13+ |
 | Windows package | x64 per-user installer，Windows 10/11 |
-| Verified apps | Codex、Claude |
+| Verified apps | Codex Desktop、Codex CLI、Claude Desktop |
 | VPN protocol | Standard WireGuard `.conf` via bundled `wireproxy` |
 
 今次 cross-platform revamp 包括：
@@ -19,6 +19,7 @@ TunnelDeck 係一個 macOS／Windows per-app private routing desktop app。佢�
 - 一套 `desktop/` UI、profile、tunnel 同 app-launch logic 同時供 macOS／Windows 使用
 - 安裝包已內置 Electron runtime 同經 checksum 驗證嘅 `wireproxy`；一般使用者毋須安裝 Swift、Node.js、Go、Homebrew 或 PowerShell libraries
 - Registered apps 同保存於本機嘅 Custom apps
+- Codex CLI auto detection；開啟時只需選 project folder，毋須手動選 executable
 - 多個 apps 共用單一 live VPN profile
 - Live profile switch confirmation、loading、health state 同 error recovery
 - Import 錯誤格式會拒絕；live tunnel 期間 import 只會新增 profile，唔會自動轉線
@@ -66,7 +67,7 @@ runtime/
 2. Double-click installer；預設係 current-user install，通常唔需要 administrator password。
 3. 從 Desktop shortcut 或 Start Menu 打開 TunnelDeck。
 4. Import 自己 VPN provider 匯出嘅 WireGuard `.conf`。
-5. Start tunnel，然後喺 Registered 或 Custom 選擇並 launch application。
+5. Start tunnel，然後喺 Registered 或 Custom 選擇並 launch application；Codex CLI 會自動偵測。
 
 Installer 已包含 Windows x64 Electron runtime 同 `wireproxy.exe`。如果 Codex／Claude 係 Microsoft Store 或非標準位置安裝，請用 `Select application…` 選擇實際 `.exe`；佢會標示 `Compatibility not verified`。
 
@@ -144,8 +145,8 @@ macOS 開發者亦可喺 Finder double-click `menu`，使用 GUI 選擇 Run、Bu
 
 1. 按 `Import VPN config`，選擇完整 WireGuard `.conf`。
 2. 選 profile，按 `Start tunnel`。
-3. 從 `Verified` 選 Codex／Claude，或者按 `Select application…` 加入 custom app。
-4. 按 `Launch <app>`。之後可選另一個 app 再 launch；兩者會共用同一 VPN profile。
+3. 從 `Verified` 選 Codex Desktop、Codex CLI 或 Claude Desktop，或者按 `Select application…` 加入 custom app。
+4. Desktop app 按 `Launch <app>`；Codex CLI 按 `Open Codex CLI`，再選擇 project folder。之後可再 launch 其他 app 或 CLI session，共用同一 VPN profile。
 5. 如要轉 profile，直接用頂部 selector；live 時會先確認，然後短暫重啟 shared tunnel。
 6. 完成後按 `Stop shared tunnel`。
 
@@ -176,6 +177,8 @@ Local proxies：
 TunnelDeck 目前係 application proxy launcher，唔係 Windows Filtering Platform／macOS Network Extension system VPN。Registered integrations 已針對 app launch flags 驗證；Custom apps 只有喺本身支援 Chromium proxy flags、`HTTP_PROXY`／`HTTPS_PROXY`／`ALL_PROXY` 或等效設定時先會經 tunnel，所以 UI 會清楚標示 `Compatibility not verified`。
 
 已經運行緊嘅 app 必須重啟先可以收到新 proxy flags。TunnelDeck 會先顯示 confirmation，唔會無提示強制重開。
+
+Codex CLI 會從 `PATH`、常見 npm／Homebrew／standalone installer 路徑，以及已安裝 ChatGPT／Codex app resources 自動偵測。每次 `Open Codex CLI` 都會開一個新 Terminal session，並只向該 process 注入 TunnelDeck proxy environment；已經運行緊嘅 CLI session唔會被改動。特殊安裝位置可用 `TUNNELDECK_CODEX_CLI_PATH` 指定完整 executable path。
 
 ## Validation
 
