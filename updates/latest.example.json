@@ -1,0 +1,10 @@
+{
+  "version": "0.2.1",
+  "releaseNotes": "Describe the changes in this release.",
+  "mac": {
+    "url": "https://drive.google.com/file/d/MAC_DMG_FILE_ID/view?usp=sharing"
+  },
+  "windows": {
+    "url": "https://drive.google.com/file/d/WINDOWS_EXE_FILE_ID/view?usp=sharing"
+  }
+}

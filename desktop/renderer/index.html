@@ -32,6 +32,7 @@
           <span>SOCKS5 · 25344</span>
           <span>HTTP · 25345</span>
           <button id="open-logs">Open logs</button>
+          <button id="check-updates">Check for updates</button>
         </div>
       </aside>
 
@@ -64,6 +65,15 @@
           <button id="tunnel-action" class="control-card"><b>Start tunnel</b><span>Connect selected profile</span><em>↗</em></button>
           <button id="launch-action" class="control-card prominent"><b>Launch selected app</b><span>Add to the shared route</span><em>↗</em></button>
           <button id="refresh-action" class="control-card"><b>Refresh route</b><span>Read process and proxy health</span><em>↗</em></button>
+        </section>
+
+        <section id="update-banner" class="update-banner" aria-live="polite" hidden>
+          <span class="update-signal" aria-hidden="true">↑</span>
+          <div>
+            <b id="update-title">Update available</b>
+            <p id="update-message"></p>
+          </div>
+          <button id="download-update">Download update</button>
         </section>
 
         <footer class="activity" aria-live="polite">

@@ -22,6 +22,11 @@ const elements = {
   launchAction: document.querySelector("#launch-action"),
   refreshAction: document.querySelector("#refresh-action"),
   openLogs: document.querySelector("#open-logs"),
+  checkUpdates: document.querySelector("#check-updates"),
+  updateBanner: document.querySelector("#update-banner"),
+  updateTitle: document.querySelector("#update-title"),
+  updateMessage: document.querySelector("#update-message"),
+  downloadUpdate: document.querySelector("#download-update"),
   activity: document.querySelector(".activity"),
   activityTitle: document.querySelector("#activity-title"),
   activityMessage: document.querySelector("#activity-message"),
@@ -44,6 +49,7 @@ function render(next) {
   const selectedApp = state.selectedApp;
   const live = state.tunnel.healthy;
   const degraded = state.tunnel.degraded;
+  const update = state.update;
   document.body.dataset.platform = state.platform;
 
   elements.platform.textContent = state.platform === "darwin" ? "macOS" : state.platform === "win32" ? "Windows" : state.platform;
@@ -143,6 +149,16 @@ function render(next) {
   elements.tunnelAction.disabled = busy || (!state.tunnel.running && !profile);
   elements.profileAction.disabled = busy;
   elements.refreshAction.disabled = busy;
+  elements.checkUpdates.disabled = busy || !update.configured || update.checking;
+  elements.checkUpdates.textContent = update.checking
+    ? "Checking for updates…"
+    : update.configured ? "Check for updates" : "Updates not configured";
+  elements.updateBanner.hidden = !update.available;
+  if (update.available) {
+    elements.updateTitle.textContent = `TunnelDeck ${update.latestVersion} available`;
+    elements.updateMessage.textContent = update.notes || "A newer TunnelDeck installer is ready to download.";
+    elements.downloadUpdate.disabled = busy;
+  }
   if (!busy) {
     if (degraded) setActivity("Route degraded", "Wireproxy is running, but one or both local proxy ports are unavailable.", true);
     else if (live) setActivity("Route live", `${profile?.label || "Selected"} tunnel is ready for applications.`);
@@ -204,6 +220,8 @@ elements.openLogs.addEventListener("click", () => perform("Opening logs…", asy
   await window.tunnelDeck.openLogs();
   return state;
 }));
+elements.checkUpdates.addEventListener("click", () => perform("Checking for updates…", window.tunnelDeck.checkForUpdates));
+elements.downloadUpdate.addEventListener("click", () => perform("Opening update download…", window.tunnelDeck.openUpdateDownload));
 
 perform("Reading route state…", window.tunnelDeck.getState);
 setInterval(async () => {

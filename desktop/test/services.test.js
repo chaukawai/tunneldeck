@@ -5,6 +5,12 @@ const path = require("node:path");
 const test = require("node:test");
 const { ConfigStore } = require("../main/services/config-store");
 const { AppStore } = require("../main/services/app-store");
+const {
+  UpdateService,
+  googleDriveDownloadUrl,
+  isNewerVersion,
+  platformDownload
+} = require("../main/services/update-service");
 
 const validConfig = `[Interface]
 PrivateKey = ${"A".repeat(43)}=
@@ -68,4 +74,82 @@ test("AppStore persists one entry per custom application", (t) => {
   assert.equal(store.load().length, 1);
   store.remove(first.id);
   assert.deepEqual(store.load(), []);
+});
+
+test("Google Drive share links become public file download URLs", () => {
+  assert.equal(
+    googleDriveDownloadUrl("https://drive.google.com/file/d/abc123/view?usp=sharing"),
+    "https://drive.google.com/uc?export=download&id=abc123"
+  );
+  assert.equal(
+    googleDriveDownloadUrl("https://drive.google.com/open?id=xyz789"),
+    "https://drive.google.com/uc?export=download&id=xyz789"
+  );
+  assert.throws(() => googleDriveDownloadUrl("https://example.com/latest.json"), /Google Drive share link/);
+});
+
+test("Update versions use semantic ordering", () => {
+  assert.equal(isNewerVersion("0.2.1", "0.2.0"), true);
+  assert.equal(isNewerVersion("1.0.0", "0.9.9"), true);
+  assert.equal(isNewerVersion("0.2.0", "0.2.0"), false);
+  assert.equal(isNewerVersion("0.1.9", "0.2.0"), false);
+  assert.equal(isNewerVersion("0.3.0-beta.2", "0.3.0-beta.1"), true);
+  assert.equal(isNewerVersion("0.3.0-beta.1", "0.3.0"), false);
+});
+
+test("Update manifest selects the current platform Google Drive file", () => {
+  const manifest = {
+    mac: { url: "https://drive.google.com/file/d/mac123/view" },
+    windows: { url: "https://drive.google.com/file/d/win123/view" }
+  };
+  assert.equal(platformDownload(manifest, "darwin"), manifest.mac.url);
+  assert.equal(platformDownload(manifest, "win32"), manifest.windows.url);
+  assert.throws(
+    () => platformDownload({ mac: { url: "https://example.com/app.dmg" } }, "darwin"),
+    /Google Drive share link/
+  );
+});
+
+test("UpdateService reports a newer release from a public manifest", async () => {
+  const manifest = {
+    version: "0.2.1",
+    releaseNotes: "Safer profile switching.",
+    mac: { url: "https://drive.google.com/file/d/mac123/view?usp=sharing" }
+  };
+  const service = new UpdateService({
+    currentVersion: "0.2.0",
+    manifestUrl: "https://drive.google.com/file/d/manifest123/view?usp=sharing",
+    platform: "darwin",
+    fetchImpl: async (url) => {
+      assert.equal(url, "https://drive.google.com/uc?export=download&id=manifest123");
+      return {
+        ok: true,
+        headers: { get: () => String(JSON.stringify(manifest).length) },
+        text: async () => JSON.stringify(manifest)
+      };
+    }
+  });
+
+  const result = await service.check();
+  assert.equal(result.available, true);
+  assert.equal(result.latestVersion, "0.2.1");
+  assert.equal(result.notes, "Safer profile switching.");
+  assert.equal(result.downloadUrl, manifest.mac.url);
+});
+
+test("UpdateService does not require an installer URL when current", async () => {
+  const service = new UpdateService({
+    currentVersion: "0.2.0",
+    manifestUrl: "https://drive.google.com/file/d/manifest123/view",
+    platform: "win32",
+    fetchImpl: async () => ({
+      ok: true,
+      headers: { get: () => null },
+      text: async () => JSON.stringify({ version: "0.2.0" })
+    })
+  });
+
+  const result = await service.check();
+  assert.equal(result.available, false);
+  assert.equal(result.downloadUrl, null);
 });

@@ -15,6 +15,7 @@ Commands:
   build-desktop-windows   Build shared Windows installer
   build-desktop-all       Build macOS and Windows release packages
   verify-desktop          Check shared desktop JavaScript
+  set-update-url <url>    Save a Google Drive latest.json share link for builds
   start <profile> <config>
                           Start using an imported VPN profile
   switch <profile> <config>
@@ -82,6 +83,9 @@ case "$command" in
     ensure_desktop_dependencies
     (cd "$PROJECT_ROOT" && npm run desktop:check)
     (cd "$PROJECT_ROOT" && npm run desktop:test)
+    ;;
+  set-update-url)
+    node "$PROJECT_ROOT/scripts/set-update-url.mjs" "${2:-}"
     ;;
   start)
     profile="${2:-}"

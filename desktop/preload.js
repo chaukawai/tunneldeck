@@ -13,5 +13,7 @@ contextBridge.exposeInMainWorld("tunnelDeck", {
   selectSavedCustomApp: (id) => ipcRenderer.invoke("app:select-custom-saved", id),
   removeCustomApp: (id) => ipcRenderer.invoke("app:remove-custom", id),
   launchApp: () => ipcRenderer.invoke("app:launch"),
-  openLogs: () => ipcRenderer.invoke("runtime:open-logs")
+  openLogs: () => ipcRenderer.invoke("runtime:open-logs"),
+  checkForUpdates: () => ipcRenderer.invoke("update:check"),
+  openUpdateDownload: () => ipcRenderer.invoke("update:open-download")
 });

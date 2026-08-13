@@ -43,7 +43,9 @@ button { color: inherit; }
 .compatibility { margin: 7px 4px 0; color: var(--steel); font-size: 9px; }
 .telemetry { margin-top: auto; display: grid; gap: 4px; }
 .telemetry button { justify-self: start; margin-top: 8px; padding: 0; border: 0; background: none; color: var(--mint); font-size: 9px; cursor: pointer; }
-.workspace { display: flex; flex-direction: column; gap: 22px; padding: 48px 28px 24px; min-width: 0; }
+.telemetry button + button { margin-top: 2px; color: var(--secondary); }
+.telemetry button:disabled { opacity: .45; cursor: not-allowed; }
+.workspace { display: flex; flex-direction: column; gap: 22px; padding: 48px 28px 24px; min-width: 0; overflow-y: auto; }
 .header { display: flex; justify-content: space-between; align-items: flex-start; gap: 28px; }
 h1 { margin: 0; font-size: clamp(28px, 3vw, 42px); line-height: 1.05; letter-spacing: -.035em; font-weight: 650; }
 .supporting-copy { margin: 12px 0 0; max-width: 580px; color: var(--secondary); font-size: 13px; }
@@ -84,6 +86,13 @@ select { max-width: 190px; min-width: 145px; padding: 0 34px 0 12px; }
 .control-card span { color: var(--secondary); font-size: 10px; }
 .control-card em { position: absolute; top: 50%; right: 18px; transform: translateY(-50%); color: var(--steel); font-style: normal; }
 .control-card:disabled { opacity: .42; cursor: not-allowed; }
+.update-banner { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 62px; padding: 11px 12px; border: 1px solid rgba(255,181,107,.32); border-radius: 14px; background: rgba(255,181,107,.075); }
+.update-banner[hidden] { display: none; }
+.update-signal { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: rgba(255,181,107,.13); color: var(--amber); font-weight: 800; }
+.update-banner b { color: var(--amber); font: 700 9px ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .11em; text-transform: uppercase; }
+.update-banner p { display: -webkit-box; overflow: hidden; margin: 4px 0 0; color: var(--secondary); font-size: 10px; white-space: pre-line; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.update-banner button { min-height: 36px; padding: 0 13px; border: 1px solid rgba(255,181,107,.38); border-radius: 9px; background: rgba(255,181,107,.12); color: var(--amber); font-size: 10px; font-weight: 700; cursor: pointer; }
+.update-banner button:hover { background: rgba(255,181,107,.2); }
 .activity { display: flex; align-items: flex-start; gap: 11px; min-height: 48px; padding: 4px 2px; }
 .activity > span { color: var(--mint); font-size: 10px; padding-top: 4px; }
 .activity b { color: var(--mint); font: 700 9px ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .11em; text-transform: uppercase; }

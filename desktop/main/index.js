@@ -1,10 +1,11 @@
 const path = require("node:path");
 const fs = require("node:fs");
-const { app, BrowserWindow, dialog, ipcMain } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, shell } = require("electron");
 const { ConfigStore } = require("./services/config-store");
 const { AppStore } = require("./services/app-store");
 const { TunnelManager } = require("./services/tunnel-manager");
 const { registeredApps, launch, isRunning, quit } = require("./services/app-launcher");
+const { UpdateService } = require("./services/update-service");
 
 const projectRoot = path.resolve(__dirname, "..", "..");
 if (process.env.TUNNELDECK_USER_DATA_DIR) {
@@ -15,8 +16,24 @@ let window;
 let configStore;
 let appStore;
 let tunnelManager;
+let updateService;
 let selectedApp = null;
 let selectedProfileId = null;
+
+function updateManifestUrl() {
+  if (process.env.TUNNELDECK_UPDATE_MANIFEST_URL) {
+    return process.env.TUNNELDECK_UPDATE_MANIFEST_URL.trim();
+  }
+  const configPath = app.isPackaged
+    ? path.join(process.resourcesPath, "update-config.json")
+    : path.join(projectRoot, ".build", "desktop", "update-config.json");
+  try {
+    const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
+    return typeof config.manifestUrl === "string" ? config.manifestUrl.trim() : "";
+  } catch {
+    return "";
+  }
+}
 
 function createWindow() {
   window = new BrowserWindow({
@@ -75,7 +92,8 @@ async function getState() {
     registeredApps: apps,
     customApps,
     selectedApp,
-    tunnel: await tunnelManager.status()
+    tunnel: await tunnelManager.status(),
+    update: updateService.status()
   };
 }
 
@@ -89,7 +107,15 @@ app.whenReady().then(() => {
     isPackaged: app.isPackaged,
     projectRoot
   });
+  updateService = new UpdateService({
+    currentVersion: app.getVersion(),
+    manifestUrl: updateManifestUrl(),
+    platform: process.platform
+  });
   createWindow();
+  setTimeout(() => updateService.check().catch(() => {}), 1_500);
+  const updateTimer = setInterval(() => updateService.check().catch(() => {}), 24 * 60 * 60 * 1_000);
+  updateTimer.unref();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
@@ -218,6 +244,27 @@ ipcMain.handle("app:launch", async () => {
 ipcMain.handle("runtime:open-logs", async () => {
   const logPath = path.join(app.getPath("userData"), "runtime", "log");
   fs.mkdirSync(logPath, { recursive: true });
-  const { shell } = require("electron");
   await shell.openPath(logPath);
+});
+
+ipcMain.handle("update:check", async () => {
+  if (!updateService.status().configured) {
+    throw new Error("Updates are not configured in this build.");
+  }
+  const update = await updateService.check();
+  return {
+    ...(await getState()),
+    notice: update.available
+      ? `TunnelDeck ${update.latestVersion} is available.`
+      : `TunnelDeck ${update.currentVersion} is up to date.`
+  };
+});
+
+ipcMain.handle("update:open-download", async () => {
+  const update = updateService.status();
+  if (!update.available || !update.downloadUrl) {
+    throw new Error("No update download is currently available.");
+  }
+  await shell.openExternal(update.downloadUrl);
+  return { ...(await getState()), notice: "Update download opened in your browser." };
 });

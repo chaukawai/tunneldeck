@@ -24,3 +24,6 @@ dist/
 # Cross-platform desktop dependencies and verified bundled runtimes
 node_modules/
 .vendor/
+
+# Local release/update settings
+.env.local

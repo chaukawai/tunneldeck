@@ -134,6 +134,14 @@ The route rail is TunnelDeck’s identifying element.
 - Errors state what failed and the next corrective action.
 - Never display raw private config contents or private keys.
 
+### App updates
+
+- Check in the background without blocking tunnel startup or application launch.
+- Show available updates as a compact Amber operational notice after the route controls.
+- State the target version and release notes, with one `Download update` action.
+- A failed background check stays silent; a user-requested check returns actionable feedback.
+- Never replace unsigned executable code silently. Open the validated HTTPS release download until signed automatic installation is available.
+
 ### Loading overlay
 
 - Show a compact blocking overlay for start, stop, launch, region operations, and route inspection.
