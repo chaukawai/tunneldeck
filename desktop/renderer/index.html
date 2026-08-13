@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none';" />
+    <title>TunnelDeck</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <aside class="sidebar">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">⌘</div>
+          <div><strong>TunnelDeck</strong><span>Per-app routing</span></div>
+        </div>
+
+        <section aria-labelledby="verified-heading">
+          <p class="eyebrow" id="verified-heading">Verified</p>
+          <div id="registered-apps" class="app-list"></div>
+        </section>
+
+        <section aria-labelledby="custom-heading">
+          <p class="eyebrow" id="custom-heading">Custom</p>
+          <div id="custom-apps" class="app-list"></div>
+          <button id="select-custom" class="add-app">＋ Select application…</button>
+          <p class="compatibility">Compatibility not verified</p>
+        </section>
+
+        <div class="telemetry">
+          <span id="platform-label">Desktop</span>
+          <span>SOCKS5 · 25344</span>
+          <span>HTTP · 25345</span>
+          <button id="open-logs">Open logs</button>
+        </div>
+      </aside>
+
+      <section class="workspace">
+        <header class="header">
+          <div>
+            <p class="eyebrow mint">Private route / <span id="app-eyebrow">selected app</span></p>
+            <h1>A quiet lane through the noise.</h1>
+            <p id="route-copy" class="supporting-copy">Only the selected app receives private route settings.</p>
+          </div>
+          <div class="header-controls">
+            <select id="profile-select" aria-label="VPN profile"></select>
+            <button id="import-profile" class="icon-button" aria-label="Import VPN config">＋</button>
+            <button id="delete-profile" class="icon-button danger" aria-label="Choose a VPN profile to delete" aria-expanded="false">⌫</button>
+            <div id="profile-delete-menu" class="profile-menu" hidden></div>
+            <div id="status-badge" class="status-badge"><span></span>TUNNEL IDLE</div>
+          </div>
+        </header>
+
+        <section class="route-card" aria-label="Current route">
+          <div class="route-node"><div class="node-icon">▣</div><span>Origin</span><strong id="origin-name">This device</strong><small>Usual network</small></div>
+          <div class="rail"><i></i></div>
+          <div class="route-node accent"><div class="node-icon">◈</div><span id="profile-eyebrow">VPN profile</span><strong id="profile-name">No profile</strong><small id="tunnel-state">Tunnel offline</small></div>
+          <div class="rail"><i></i></div>
+          <div class="route-node"><div class="node-icon">⌘</div><span>Destination</span><strong id="destination-name">Select app</strong><small id="compatibility-label">Compatibility not verified</small></div>
+        </section>
+
+        <section class="control-grid">
+          <button id="profile-action" class="control-card"><b>VPN profile</b><span>Import a WireGuard .conf</span><em>↗</em></button>
+          <button id="tunnel-action" class="control-card"><b>Start tunnel</b><span>Connect selected profile</span><em>↗</em></button>
+          <button id="launch-action" class="control-card prominent"><b>Launch selected app</b><span>Add to the shared route</span><em>↗</em></button>
+          <button id="refresh-action" class="control-card"><b>Refresh route</b><span>Read process and proxy health</span><em>↗</em></button>
+        </section>
+
+        <footer class="activity" aria-live="polite">
+          <span id="activity-icon">●</span>
+          <div><b id="activity-title">Ready</b><p id="activity-message">Import a WireGuard config to continue.</p></div>
+        </footer>
+      </section>
+
+      <div id="loading" class="loading" hidden>
+        <div class="spinner" aria-hidden="true"></div>
+        <strong id="loading-message">Preparing route…</strong>
+      </div>
+    </main>
+    <script src="app.js"></script>
+  </body>
+</html>

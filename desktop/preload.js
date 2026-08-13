@@ -1,0 +1,17 @@
+const { contextBridge, ipcRenderer } = require("electron");
+
+contextBridge.exposeInMainWorld("tunnelDeck", {
+  getState: () => ipcRenderer.invoke("state:get"),
+  selectProfile: (id) => ipcRenderer.invoke("profile:select", id),
+  switchProfile: (id) => ipcRenderer.invoke("profile:switch", id),
+  importProfile: () => ipcRenderer.invoke("profile:import"),
+  deleteProfile: (id) => ipcRenderer.invoke("profile:delete", id),
+  startTunnel: () => ipcRenderer.invoke("tunnel:start"),
+  stopTunnel: () => ipcRenderer.invoke("tunnel:stop"),
+  selectRegisteredApp: (id) => ipcRenderer.invoke("app:select-registered", id),
+  selectCustomApp: () => ipcRenderer.invoke("app:select-custom"),
+  selectSavedCustomApp: (id) => ipcRenderer.invoke("app:select-custom-saved", id),
+  removeCustomApp: (id) => ipcRenderer.invoke("app:remove-custom", id),
+  launchApp: () => ipcRenderer.invoke("app:launch"),
+  openLogs: () => ipcRenderer.invoke("runtime:open-logs")
+});

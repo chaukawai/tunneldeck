@@ -1,259 +1,196 @@
 # TunnelDeck
 
-TunnelDeck 係一個 macOS per-app VPN launcher：本機及其他程式維持原有網絡，只讓指定 app 經 WireGuard-compatible VPN proxy 連線。
+TunnelDeck 係一個 macOS／Windows per-app private routing desktop app。佢會建立一條 WireGuard-compatible local proxy tunnel，再只將由 TunnelDeck 啟動、而且支援 proxy settings 嘅 applications 放入該路線；其他程式維持原有網絡。
 
 ## Current version
 
 | Item | Current snapshot |
 |---|---|
-| App version | `0.1.0` (build `1`) |
-| Snapshot date | `2026-07-21` |
-| Source baseline | `e3e393b` |
-| macOS | macOS 13+ |
-| Architectures | Apple Silicon `arm64` + Intel `x86_64` |
+| App version | `0.2.0` |
+| Snapshot date | `2026-08-12` |
+| Shared UI | Electron，macOS／Windows 共用 codebase |
+| macOS package | Universal Apple Silicon + Intel，macOS 13+ |
+| Windows package | x64 per-user installer，Windows 10/11 |
 | Verified apps | Codex、Claude |
-| VPN protocol | Standard WireGuard `.conf` via `wireproxy` |
+| VPN protocol | Standard WireGuard `.conf` via bundled `wireproxy` |
 
-目前版本包括：
+今次 cross-platform revamp 包括：
 
-- 原生 SwiftUI route dashboard
-- User-imported VPN profiles；repo／App 唔附帶預設地區或 private config
-- 嚴格 WireGuard config validation 及錯誤提示
-- VPN profile import、target delete、live-profile protection
-- 多 app 共用單一 live tunnel
-- Live VPN profile switch、loading 及受影響 apps 提示
-- Codex／Claude 已運行時嘅 quit-and-relaunch confirmation
-- Localhost bypass：`localhost`、`127.0.0.1`、`::1`、`*.local`
-- Watchdog、IP inspection、runtime logs
+- 一套 `desktop/` UI、profile、tunnel 同 app-launch logic 同時供 macOS／Windows 使用
+- 安裝包已內置 Electron runtime 同經 checksum 驗證嘅 `wireproxy`；一般使用者毋須安裝 Swift、Node.js、Go、Homebrew 或 PowerShell libraries
+- Registered apps 同保存於本機嘅 Custom apps
+- 多個 apps 共用單一 live VPN profile
+- Live profile switch confirmation、loading、health state 同 error recovery
+- Import 錯誤格式會拒絕；live tunnel 期間 import 只會新增 profile，唔會自動轉線
+- Delete menu 可刪除任何 inactive profile；使用中 profile 會顯示保護提示
+- App 已開啟時，TunnelDeck 會先提示重啟，因為 proxy flags 只會喺 process 啟動時套用
+- Localhost bypass：`localhost`、`127.0.0.1`、`::1`
 
-目前支援：
+`ui/macos/`、`core/`、`apps/` 同原有 Bash CLI 暫時保留作 legacy macOS fallback；新功能應優先放入 shared desktop services。
 
-- Registered apps：已驗證 integration，例如 Codex、Claude
-- Custom apps：由使用者選擇，使用標準 proxy settings，compatibility 不保證
-
-架構已預留 `apps/<app>/`，之後可以加入其他程式而毋須複製 proxy engine。
-
-## Structure
+## Repository structure
 
 ```text
 tunneldeck/
-├── tunnelctl              # Project CLI
-├── core/                  # 共用 proxy lifecycle、health check、watchdog
-├── apps/
-│   ├── codex/             # Codex launcher、monitor
-│   ├── claude/            # Claude launcher、monitor
-│   └── custom/            # User-selected app launcher
-├── ui/macos/              # 原生 SwiftUI 控制台
-├── bin/                   # wireproxy binary（不納入 Git）
-└── runtime/
-    ├── log/
-    └── run/
+├── desktop/
+│   ├── main/                 # Secure Electron main process
+│   │   └── services/         # Config, tunnel, app and OS adapters
+│   ├── preload.js            # Narrow IPC bridge
+│   └── renderer/             # Shared macOS/Windows route-first UI
+├── scripts/
+│   └── fetch-wireproxy.mjs   # Download + SHA-256 verify build runtimes
+├── package.json              # Cross-platform build definition
+├── tunnelctl                 # Developer CLI + legacy macOS commands
+├── menu                      # macOS developer GUI launcher
+├── core/                     # Legacy macOS tunnel scripts
+├── apps/                     # Legacy macOS app adapters
+└── ui/macos/                 # Legacy native SwiftUI app
 ```
 
-`bin/` 與 `runtime/` 只適用於由 project folder 執行 CLI。從 `.app` 啟動時，TunnelDeck 會將可寫資料放於：
+Generated dependencies、downloaded binaries、private configs、logs 同 packages 全部唔會 commit：
 
 ```text
-~/Library/Application Support/TunnelDeck/
-├── bin/                  # wireproxy（如由 app runtime 使用）
-└── runtime/
-    ├── log/
-    └── run/
+node_modules/
+.vendor/
+dist/
+runtime/
 ```
 
-本機 proxy：
+## General user installation
 
-- SOCKS5：`127.0.0.1:25344`
-- HTTP：`127.0.0.1:25345`
+一般使用者唔需要 clone repo 或 build source，應直接下載 release installer。
 
-## Setup
+### Windows
 
-TunnelDeck 唔附帶任何預設 VPN config 或地區。首次開啟 App：
+1. 下載 `TunnelDeck Setup 0.2.0.exe`。
+2. Double-click installer；預設係 current-user install，通常唔需要 administrator password。
+3. 從 Desktop shortcut 或 Start Menu 打開 TunnelDeck。
+4. Import 自己 VPN provider 匯出嘅 WireGuard `.conf`。
+5. Start tunnel，然後喺 Registered 或 Custom 選擇並 launch application。
 
-1. 按 `Import VPN config`
-2. 選擇 VPN provider 匯出嘅 WireGuard `.conf`
-3. TunnelDeck 會驗證 `[Interface]`、`[Peer]`、keys、Address、AllowedIPs 及 Endpoint
-4. 每個有效檔案會成為一個可選 VPN profile
+Installer 已包含 Windows x64 Electron runtime 同 `wireproxy.exe`。如果 Codex／Claude 係 Microsoft Store 或非標準位置安裝，請用 `Select application…` 選擇實際 `.exe`；佢會標示 `Compatibility not verified`。
 
-匯入檔案只會儲存於：
+### macOS
 
-```text
-~/Library/Application Support/TunnelDeck/vpn-configs/
-```
+1. 下載並打開 `TunnelDeck-0.2.0-universal.dmg`。
+2. 將 TunnelDeck 拖入 Applications。
+3. 打開 TunnelDeck，import WireGuard `.conf`，然後 start tunnel 同 launch application。
 
-Profile metadata：
+Release build 預設關閉 macOS identity auto-discovery，亦未設定 Apple notarization 或 Windows Authenticode signing，所以測試 package 可能出現 Gatekeeper／SmartScreen warning；正式公開派發前應用獨立 release config 加入兩個平台嘅 code signing。
 
-```text
-~/Library/Application Support/TunnelDeck/vpn-profiles.json
-```
+## Build from source
 
-Importing another profile while a tunnel is live only adds it to the selector. It does not switch or restart the current tunnel.
-
-TunnelDeck launchers always bypass the VPN proxy for:
-
-```text
-localhost, 127.0.0.1, ::1, *.local
-```
-
-```bash
-chmod +x tunnelctl core/*.sh apps/*/*.sh
-./tunnelctl install
-```
-
-## Usage
-
-管理共用 tunnel：
-
-```bash
-./tunnelctl start <profile-id> "<config-path>"
-./tunnelctl status
-./tunnelctl check
-./tunnelctl stop
-```
-
-啟動指定 app：
-
-```bash
-./tunnelctl apps
-./tunnelctl run codex <profile-id> "<config-path>"
-./tunnelctl run claude <profile-id> "<config-path>"
-./tunnelctl observe codex
-./tunnelctl observe claude
-```
-
-## Native macOS UI
-
-TunnelDeck 提供原生 SwiftUI dashboard，設計語言取自 route topology：左側選擇 app、中央顯示 Mac → VPN Gateway → app 路線，並提供 profile、tunnel lifecycle、launch 及 IP inspection。
-
-```bash
-./tunnelctl build-ui
-./tunnelctl ui
-```
-
-輸出：
-
-```text
-dist/TunnelDeck.app
-```
-
-`build-ui` 只會 build 原生 app，適合開發者在本機測試或直接打開：
-
-```bash
-./tunnelctl build-ui
-open dist/TunnelDeck.app
-```
-
-`package-ui` 會先 build app，再建立可雙擊安裝的 macOS package，適合派發給一般使用者：
-
-```bash
-./tunnelctl package-ui
-```
-
-開發人員如想用簡單 GUI 選單處理常用操作，可在 Finder 雙擊 `menu`，或在 project folder 執行：
-
-```bash
-./menu
-```
-
-選單提供 Build app、Build installer、Open built app、Verify bundle 與 Show tunnel status。由 Terminal／Finder 啟動時，`menu` 會自動最小化 Terminal，完成後用 GUI dialog 顯示結果；如要保留 Terminal，可用 `MENU_KEEP_TERMINAL=1 ./menu`。`tunnelctl` 保持為一般 command-line interface；執行 `./tunnelctl` 只會顯示 Usage。
-
-Build app 或 Build installer 前，請先完全 Quit `TunnelDeck.app`。macOS 不應在 app 正在運行時覆寫它的 bundle；menu 會顯示明確提示，關閉 app 後再重試即可。
-
-Build 後，`.app` 會包含 `tunnelctl`、`core/` 與 `apps/` 控制 scripts；不會記錄 build machine 的絕對 project path。可將 `TunnelDeck.app` 壓縮成 zip 交付，接收者毋須設定 `TUNNELDECK_ROOT`。
-
-`wireproxy` 不會納入 Git，但每次 build 會下載指定版本、驗證 checksum，並將 Apple Silicon 與 Intel 版本直接放入 `.app`。所以接收者首次開啟 app 不需要 Swift、Xcode、Terminal、Homebrew、Go 或網絡下載；VPN 仍必須由使用者按 `Start tunnel` 才會連線。
-
-如要以 CLI 使用或自行 build，則可用：
+開發者需要 Git 同 Node.js 22 LTS 或以上。End user installer 唔需要 Node.js。
 
 ```bash
 git clone https://github.com/chaukawai/tunneldeck.git
 cd tunneldeck
-./tunnelctl install
-./tunnelctl build-ui
-open dist/TunnelDeck.app
+npm install
+npm run desktop:check
+npm run desktop:test
 ```
 
-
-App 會自動讀取 build 時已註冊的 integrations。Build 為 Apple Silicon + Intel universal binary，最低支援 macOS 13。
-
-### Double-click installer
-
-如要交付給不熟悉 Swift 或 Terminal 的使用者，build `.pkg` installer：
+Run shared app：
 
 ```bash
-./tunnelctl package-ui
+npm run desktop:fetch-runtime
+npm run desktop:dev
 ```
 
-輸出在 `dist/TunnelDeck-0.1.0.pkg`。一般使用者應下載這個檔案，而不是 clone repo：只需雙擊 `.pkg`，按 macOS Installer 的步驟安裝，app 會放到 `/Applications/TunnelDeck.app`，然後一 click app 即可使用，毋須 Swift、Xcode、Terminal 或 build。
+或者喺 macOS 使用 project CLI；第一次執行會自動 `npm install`：
 
-目前 installer 尚未以 Apple Developer ID notarize；要避免其他 Mac 的 Gatekeeper 警告，需在 release 前加入 Developer ID Application／Installer certificate 和 Apple notarization。
+```bash
+./tunnelctl desktop
+```
 
-Sidebar 將應用程式分為：
+### Build macOS release
 
-- **Verified**：由 TunnelDeck adapter 提供及測試
-- **Custom**：使用者透過原生 app picker 加入，顯示 `Compatibility not verified`
+必須喺 macOS build：
 
-Custom app 清單儲存於：
+```bash
+./tunnelctl build-desktop-mac
+```
+
+輸出位置：
 
 ```text
-~/Library/Application Support/TunnelDeck/custom-apps.json
+dist/desktop/TunnelDeck-0.2.0-universal.dmg
+dist/desktop/TunnelDeck-0.2.0-universal.zip
 ```
 
-## Multiple apps
-
-多個 apps 可以同時共用一條 tunnel：
+### Build Windows installer
 
 ```bash
-./tunnelctl run codex <profile-id> "<config-path>"
-./tunnelctl run-custom "/Applications/Example.app" <profile-id> "<config-path>"
+npm run desktop:build:windows
 ```
 
-第二個 app 會重用現有 tunnel，不會重啟 wireproxy。所有 routed apps 必須共用同一 VPN profile。
-
-可由 UI 直接切換 live region；TunnelDeck 會先確認影響、顯示 loading，然後短暫重啟 shared tunnel。CLI 用法：
+macOS developer亦可用：
 
 ```bash
-./tunnelctl switch <profile-id> "<config-path>"
+./tunnelctl build-desktop-windows
 ```
 
-若 Codex 不在 `/Applications/Codex.app`：
+輸出位置：
+
+```text
+dist/desktop/TunnelDeck Setup 0.2.0.exe
+```
+
+正式 Windows release 建議喺 Windows x64 或 Windows CI runner build 同 sign。`npm run desktop:build:all`／`./tunnelctl build-desktop-all` 會嘗試一次建立兩個平台 packages。
+
+macOS 開發者亦可喺 Finder double-click `menu`，使用 GUI 選擇 Run、Build、Verify 或 Status。Windows 開發者直接使用上面嘅 `npm` commands。
+
+## App usage
+
+1. 按 `Import VPN config`，選擇完整 WireGuard `.conf`。
+2. 選 profile，按 `Start tunnel`。
+3. 從 `Verified` 選 Codex／Claude，或者按 `Select application…` 加入 custom app。
+4. 按 `Launch <app>`。之後可選另一個 app 再 launch；兩者會共用同一 VPN profile。
+5. 如要轉 profile，直接用頂部 selector；live 時會先確認，然後短暫重啟 shared tunnel。
+6. 完成後按 `Stop shared tunnel`。
+
+TunnelDeck 唔附帶任何預設地區、VPN config 或 private key。Profile 只會 copy 到 Electron 嘅 per-user data directory：
+
+```text
+macOS:  ~/Library/Application Support/TunnelDeck/
+Windows: %APPDATA%\TunnelDeck\
+```
+
+主要資料：
+
+```text
+vpn-configs/              # Imported .conf files
+vpn-profiles.json         # Profile labels and local paths
+custom-apps.json          # User-selected applications
+runtime/log/wireproxy.log
+runtime/run/              # PID, state and generated proxy config
+```
+
+Local proxies：
+
+- SOCKS5：`127.0.0.1:25344`
+- HTTP：`127.0.0.1:25345`
+
+## Compatibility boundary
+
+TunnelDeck 目前係 application proxy launcher，唔係 Windows Filtering Platform／macOS Network Extension system VPN。Registered integrations 已針對 app launch flags 驗證；Custom apps 只有喺本身支援 Chromium proxy flags、`HTTP_PROXY`／`HTTPS_PROXY`／`ALL_PROXY` 或等效設定時先會經 tunnel，所以 UI 會清楚標示 `Compatibility not verified`。
+
+已經運行緊嘅 app 必須重啟先可以收到新 proxy flags。TunnelDeck 會先顯示 confirmation，唔會無提示強制重開。
+
+## Validation
+
+Shared desktop：
 
 ```bash
-CODEX_APP="/Applications/YourCodex.app" \
-  ./tunnelctl run codex <profile-id> "<config-path>"
+npm run desktop:check
+npm run desktop:test
+npm run desktop:fetch-runtime
 ```
 
-若 Claude 不在 `/Applications/Claude.app`：
+Legacy macOS shell：
 
 ```bash
-CLAUDE_APP="/Applications/YourClaude.app" \
-  ./tunnelctl run claude <profile-id> "<config-path>"
+for f in tunnelctl core/*.sh apps/*/*.sh ui/macos/build_app.sh; do bash -n "$f"; done
 ```
 
-## Adding another app
-
-新增 `apps/<app>/launch.sh`，再喺 `tunnelctl` 註冊 app command。共用 WireGuard、proxy ports、watchdog、imported profiles 仍由 core／TunnelDeck UI 管理。
-
-## Troubleshooting
-
-```bash
-./tunnelctl check
-./tunnelctl status
-tail -f runtime/log/wireproxy.log
-tail -f runtime/log/wireproxy_watchdog.log
-```
-
-若由 `TunnelDeck.app` 啟動，logs 改為：
-
-```bash
-tail -f "$HOME/Library/Application Support/TunnelDeck/runtime/log/wireproxy.log"
-tail -f "$HOME/Library/Application Support/TunnelDeck/runtime/log/wireproxy_watchdog.log"
-```
-
-請勿同時由兩個 TunnelDeck copies 啟動 wireproxy。如果舊 instance 仍佔用 ports，先從原本位置停止佢。
-
-如果 app 或 in-app browser 顯示 `ERR_PROXY_CONNECTION_FAILED`：
-
-1. 執行 `./tunnelctl status` 及 `./tunnelctl check`
-2. 確認 `127.0.0.1:25344`／`:25345` 正在 listen
-3. 已開啟嘅 Codex／Claude 必須經 TunnelDeck 確認重開一次，先會套用最新 proxy flags
-4. Localhost 測試應使用 bypass；唔應經 VPN proxy
+Private keys、imported configs、logs、downloaded executables、`node_modules`、`.vendor` 同 `dist` 都不可放上 Git。

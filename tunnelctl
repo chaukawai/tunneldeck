@@ -10,6 +10,11 @@ usage() {
 Usage: ./tunnelctl <command> [app] [region]
 
 Commands:
+  desktop                 Run the shared macOS/Windows desktop app
+  build-desktop-mac       Build shared macOS DMG/ZIP packages
+  build-desktop-windows   Build shared Windows installer
+  build-desktop-all       Build macOS and Windows release packages
+  verify-desktop          Check shared desktop JavaScript
   start <profile> <config>
                           Start using an imported VPN profile
   switch <profile> <config>
@@ -33,6 +38,13 @@ EOF
 
 command="${1:-}"
 
+ensure_desktop_dependencies() {
+  if [ ! -x "$PROJECT_ROOT/node_modules/.bin/electron" ]; then
+    echo "Installing cross-platform desktop build dependencies…"
+    (cd "$PROJECT_ROOT" && npm install)
+  fi
+}
+
 verify_ui() {
   app_bundle="$PROJECT_ROOT/dist/TunnelDeck.app"
   if [ ! -d "$app_bundle" ]; then
@@ -50,6 +62,27 @@ verify_ui() {
 }
 
 case "$command" in
+  desktop)
+    ensure_desktop_dependencies
+    (cd "$PROJECT_ROOT" && npm run desktop:dev)
+    ;;
+  build-desktop-mac)
+    ensure_desktop_dependencies
+    (cd "$PROJECT_ROOT" && npm run desktop:build:mac)
+    ;;
+  build-desktop-windows)
+    ensure_desktop_dependencies
+    (cd "$PROJECT_ROOT" && npm run desktop:build:windows)
+    ;;
+  build-desktop-all)
+    ensure_desktop_dependencies
+    (cd "$PROJECT_ROOT" && npm run desktop:build:all)
+    ;;
+  verify-desktop)
+    ensure_desktop_dependencies
+    (cd "$PROJECT_ROOT" && npm run desktop:check)
+    (cd "$PROJECT_ROOT" && npm run desktop:test)
+    ;;
   start)
     profile="${2:-}"
     config="${3:-}"

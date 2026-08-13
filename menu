@@ -13,7 +13,7 @@ if [ "${MENU_KEEP_TERMINAL:-0}" != "1" ] && [ "${TERM_PROGRAM:-}" = "Apple_Termi
 fi
 
 choice="$(/usr/bin/osascript <<'APPLESCRIPT'
-set choices to {"Build TunnelDeck.app", "Build shareable .pkg installer", "Open the built app", "Verify app bundle", "Show tunnel status"}
+set choices to {"Run shared desktop app", "Build macOS release", "Build Windows installer", "Build all release packages", "Verify shared desktop code", "Show tunnel status"}
 set selected to choose from list choices with title "TunnelDeck Developer" with prompt "Choose an action:" OK button name "Run" cancel button name "Cancel"
 if selected is false then return ""
 return item 1 of selected
@@ -56,17 +56,20 @@ run_action() {
 }
 
 case "$choice" in
-  "Build TunnelDeck.app")
-    run_action "$choice" "$CLI" build-ui
+  "Run shared desktop app")
+    run_action "$choice" "$CLI" desktop
     ;;
-  "Build shareable .pkg installer")
-    run_action "$choice" "$CLI" package-ui
+  "Build macOS release")
+    run_action "$choice" "$CLI" build-desktop-mac
     ;;
-  "Open the built app")
-    run_action "$choice" "$CLI" ui
+  "Build Windows installer")
+    run_action "$choice" "$CLI" build-desktop-windows
     ;;
-  "Verify app bundle")
-    run_action "$choice" "$CLI" verify-ui
+  "Build all release packages")
+    run_action "$choice" "$CLI" build-desktop-all
+    ;;
+  "Verify shared desktop code")
+    run_action "$choice" "$CLI" verify-desktop
     ;;
   "Show tunnel status")
     run_action "$choice" "$CLI" status

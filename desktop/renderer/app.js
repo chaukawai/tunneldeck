@@ -1,0 +1,212 @@
+const elements = {
+  registeredApps: document.querySelector("#registered-apps"),
+  customApps: document.querySelector("#custom-apps"),
+  selectCustom: document.querySelector("#select-custom"),
+  platform: document.querySelector("#platform-label"),
+  profileSelect: document.querySelector("#profile-select"),
+  importProfile: document.querySelector("#import-profile"),
+  deleteProfile: document.querySelector("#delete-profile"),
+  profileDeleteMenu: document.querySelector("#profile-delete-menu"),
+  statusBadge: document.querySelector("#status-badge"),
+  routeCard: document.querySelector(".route-card"),
+  originName: document.querySelector("#origin-name"),
+  appEyebrow: document.querySelector("#app-eyebrow"),
+  routeCopy: document.querySelector("#route-copy"),
+  profileEyebrow: document.querySelector("#profile-eyebrow"),
+  profileName: document.querySelector("#profile-name"),
+  tunnelState: document.querySelector("#tunnel-state"),
+  destinationName: document.querySelector("#destination-name"),
+  compatibility: document.querySelector("#compatibility-label"),
+  profileAction: document.querySelector("#profile-action"),
+  tunnelAction: document.querySelector("#tunnel-action"),
+  launchAction: document.querySelector("#launch-action"),
+  refreshAction: document.querySelector("#refresh-action"),
+  openLogs: document.querySelector("#open-logs"),
+  activity: document.querySelector(".activity"),
+  activityTitle: document.querySelector("#activity-title"),
+  activityMessage: document.querySelector("#activity-message"),
+  loading: document.querySelector("#loading"),
+  loadingMessage: document.querySelector("#loading-message")
+};
+
+let state;
+let busy = false;
+
+function setActivity(title, message, error = false) {
+  elements.activity.classList.toggle("error", error);
+  elements.activityTitle.textContent = title;
+  elements.activityMessage.textContent = message;
+}
+
+function render(next) {
+  state = next;
+  const profile = state.profiles.find((item) => item.id === state.selectedProfileId);
+  const selectedApp = state.selectedApp;
+  const live = state.tunnel.healthy;
+  const degraded = state.tunnel.degraded;
+  document.body.dataset.platform = state.platform;
+
+  elements.platform.textContent = state.platform === "darwin" ? "macOS" : state.platform === "win32" ? "Windows" : state.platform;
+  elements.originName.textContent = state.platform === "win32" ? "This PC" : "This Mac";
+  elements.appEyebrow.textContent = selectedApp?.displayName || "selected app";
+  elements.destinationName.textContent = selectedApp?.displayName || "Select app";
+  elements.compatibility.textContent = selectedApp?.compatibilityLabel || "Compatibility not verified";
+  elements.routeCopy.textContent = selectedApp
+    ? `Only ${selectedApp.displayName} receives the private route settings. Everything else stays on the usual network.`
+    : "Select an application to use the private route.";
+
+  elements.profileSelect.replaceChildren();
+  if (!state.profiles.length) {
+    elements.profileSelect.add(new Option("No VPN profile", ""));
+  } else {
+    for (const item of state.profiles) {
+      elements.profileSelect.add(new Option(item.label, item.id, false, item.id === state.selectedProfileId));
+    }
+  }
+  elements.profileName.textContent = profile?.label || "No profile";
+  elements.profileEyebrow.textContent = profile ? profile.label : "VPN profile";
+  elements.deleteProfile.disabled = !state.profiles.length;
+  elements.profileDeleteMenu.replaceChildren();
+  for (const item of state.profiles) {
+    const button = document.createElement("button");
+    button.type = "button";
+    const label = document.createElement("span");
+    label.textContent = item.label;
+    const stateLabel = document.createElement("small");
+    const inUse = state.tunnel.running && state.tunnel.profileId === item.id;
+    stateLabel.textContent = inUse ? "In use" : "Delete";
+    button.append(label, stateLabel);
+    button.addEventListener("click", () => {
+      elements.profileDeleteMenu.hidden = true;
+      elements.deleteProfile.setAttribute("aria-expanded", "false");
+      if (inUse) {
+        setActivity("Profile in use", "Stop the live tunnel before deleting this VPN profile.", true);
+        return;
+      }
+      if (!confirm(`Delete ${item.label} and its copied config?`)) return;
+      perform("Deleting VPN profile…", () => window.tunnelDeck.deleteProfile(item.id));
+    });
+    elements.profileDeleteMenu.append(button);
+  }
+
+  elements.registeredApps.replaceChildren();
+  for (const app of state.registeredApps) {
+    const button = document.createElement("button");
+    button.className = `app-item ${selectedApp?.id === app.id ? "selected" : ""}`;
+    button.disabled = !app.path;
+    button.innerHTML = `<i>⌘</i><span><b>${app.displayName}</b><small>${app.path ? "Verified route" : "Not installed"}</small></span>`;
+    button.addEventListener("click", () => perform("Selecting application…", () => window.tunnelDeck.selectRegisteredApp(app.id)));
+    elements.registeredApps.append(button);
+  }
+
+  elements.customApps.replaceChildren();
+  for (const app of state.customApps) {
+    const item = document.createElement("div");
+    item.className = `app-item custom-app-item ${selectedApp?.id === app.id ? "selected" : ""}`;
+    const select = document.createElement("button");
+    select.type = "button";
+    select.className = "custom-app-select";
+    const icon = document.createElement("i");
+    icon.textContent = "◇";
+    const copy = document.createElement("span");
+    const name = document.createElement("b");
+    name.textContent = app.displayName;
+    const label = document.createElement("small");
+    label.textContent = "Compatibility not verified";
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "remove-app";
+    remove.textContent = "×";
+    remove.setAttribute("aria-label", `Remove ${app.displayName}`);
+    remove.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (!confirm(`Remove ${app.displayName} from TunnelDeck?`)) return;
+      perform("Removing application…", () => window.tunnelDeck.removeCustomApp(app.id));
+    });
+    copy.append(name, label);
+    select.append(icon, copy);
+    select.addEventListener("click", () => perform("Selecting application…", () => window.tunnelDeck.selectSavedCustomApp(app.id)));
+    item.append(select, remove);
+    elements.customApps.append(item);
+  }
+
+  elements.routeCard.classList.toggle("live", live);
+  elements.statusBadge.className = `status-badge ${live ? "live" : degraded ? "degraded" : ""}`;
+  elements.statusBadge.innerHTML = `<span></span>${live ? "TUNNEL LIVE" : degraded ? "TUNNEL DEGRADED" : "TUNNEL IDLE"}`;
+  elements.tunnelState.textContent = live ? "Private route live" : degraded ? "Proxy unavailable" : "Tunnel offline";
+  elements.tunnelAction.querySelector("b").textContent = state.tunnel.running ? "Stop shared tunnel" : "Start tunnel";
+  elements.tunnelAction.querySelector("span").textContent = state.tunnel.running ? "Disconnect routed applications" : profile ? `Connect through ${profile.label}` : "Import a VPN profile first";
+  elements.profileAction.querySelector("b").textContent = profile ? "VPN profile ready" : "Import VPN config";
+  elements.profileAction.querySelector("span").textContent = profile ? `${profile.label} is available` : "Choose a WireGuard .conf file";
+  elements.launchAction.querySelector("b").textContent = selectedApp ? `Launch ${selectedApp.displayName}` : "Launch selected app";
+  elements.launchAction.disabled = busy || !live || !selectedApp?.path;
+  elements.tunnelAction.disabled = busy || (!state.tunnel.running && !profile);
+  elements.profileAction.disabled = busy;
+  elements.refreshAction.disabled = busy;
+  if (!busy) {
+    if (degraded) setActivity("Route degraded", "Wireproxy is running, but one or both local proxy ports are unavailable.", true);
+    else if (live) setActivity("Route live", `${profile?.label || "Selected"} tunnel is ready for applications.`);
+    else if (profile) setActivity("Route ready", "Start the tunnel when you are ready.");
+    else setActivity("Profile required", "Import a WireGuard config to continue.");
+  }
+}
+
+async function perform(message, action) {
+  if (busy) return;
+  busy = true;
+  elements.loading.hidden = false;
+  elements.loadingMessage.textContent = message;
+  try {
+    const next = await action();
+    busy = false;
+    elements.loading.hidden = true;
+    render(next);
+    if (next.notice) setActivity("Completed", next.notice);
+  } catch (error) {
+    busy = false;
+    elements.loading.hidden = true;
+    if (state) render(state);
+    setActivity("Action failed", error.message || String(error), true);
+  }
+}
+
+elements.profileSelect.addEventListener("change", () => {
+  const id = elements.profileSelect.value;
+  const switchingLiveProfile = state?.tunnel.running && state.tunnel.profileId !== id;
+  if (switchingLiveProfile) {
+    const profile = state.profiles.find((item) => item.id === id);
+    if (!confirm(`Switch the live tunnel to ${profile?.label || "this profile"}? Routed apps will be interrupted briefly.`)) {
+      render(state);
+      return;
+    }
+    perform("Switching VPN profile…", () => window.tunnelDeck.switchProfile(id));
+    return;
+  }
+  perform("Selecting VPN profile…", () => window.tunnelDeck.selectProfile(id));
+});
+elements.importProfile.addEventListener("click", () => perform("Importing VPN profile…", window.tunnelDeck.importProfile));
+elements.profileAction.addEventListener("click", () => perform("Importing VPN profile…", window.tunnelDeck.importProfile));
+elements.deleteProfile.addEventListener("click", () => {
+  const willOpen = elements.profileDeleteMenu.hidden;
+  elements.profileDeleteMenu.hidden = !willOpen;
+  elements.deleteProfile.setAttribute("aria-expanded", String(willOpen));
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  elements.profileDeleteMenu.hidden = true;
+  elements.deleteProfile.setAttribute("aria-expanded", "false");
+});
+elements.tunnelAction.addEventListener("click", () => perform(state?.tunnel.running ? "Stopping tunnel…" : "Starting tunnel…", state?.tunnel.running ? window.tunnelDeck.stopTunnel : window.tunnelDeck.startTunnel));
+elements.selectCustom.addEventListener("click", () => perform("Selecting application…", window.tunnelDeck.selectCustomApp));
+elements.launchAction.addEventListener("click", () => perform("Launching selected app…", window.tunnelDeck.launchApp));
+elements.refreshAction.addEventListener("click", () => perform("Refreshing route…", window.tunnelDeck.getState));
+elements.openLogs.addEventListener("click", () => perform("Opening logs…", async () => {
+  await window.tunnelDeck.openLogs();
+  return state;
+}));
+
+perform("Reading route state…", window.tunnelDeck.getState);
+setInterval(async () => {
+  if (busy) return;
+  try { render(await window.tunnelDeck.getState()); } catch {}
+}, 2000);

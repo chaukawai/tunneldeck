@@ -20,3 +20,7 @@ runtime/run/*
 # Native app build output
 .build/
 dist/
+
+# Cross-platform desktop dependencies and verified bundled runtimes
+node_modules/
+.vendor/

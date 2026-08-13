@@ -1,0 +1,78 @@
+{
+  "name": "tunneldeck",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Cross-platform per-app private routing desktop control",
+  "main": "desktop/main/index.js",
+  "license": "UNLICENSED",
+  "author": "TunnelDeck contributors",
+  "homepage": "https://github.com/chaukawai/tunneldeck",
+  "scripts": {
+    "desktop:dev": "electron .",
+    "desktop:fetch-runtime": "node scripts/fetch-wireproxy.mjs",
+    "desktop:build:mac": "node scripts/fetch-wireproxy.mjs --platform=darwin && electron-builder --mac --universal",
+    "desktop:build:windows": "node scripts/fetch-wireproxy.mjs --platform=win32 && electron-builder --win nsis --x64",
+    "desktop:build:all": "npm run desktop:build:mac && npm run desktop:build:windows",
+    "desktop:test": "node --test desktop/test/*.test.js",
+    "desktop:check": "node --check desktop/main/index.js && node --check desktop/main/services/config-store.js && node --check desktop/main/services/app-store.js && node --check desktop/main/services/tunnel-manager.js && node --check desktop/main/services/app-launcher.js && node --check desktop/preload.js && node --check desktop/renderer/app.js && node --check scripts/fetch-wireproxy.mjs"
+  },
+  "devDependencies": {
+    "electron": "^43.4.0",
+    "electron-builder": "^26.0.12",
+    "tar": "^7.4.3"
+  },
+  "build": {
+    "appId": "local.tunneldeck.desktop",
+    "productName": "TunnelDeck",
+    "asar": true,
+    "files": [
+      "desktop/**/*",
+      "!desktop/test/**",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist/desktop"
+    },
+    "mac": {
+      "icon": "ui/macos/Resources/AppIcon.icns",
+      "identity": null,
+      "category": "public.app-category.utilities",
+      "minimumSystemVersion": "13.0",
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "artifactName": "${productName}-${version}-${arch}.${ext}",
+      "x64ArchFiles": "Contents/Resources/wireproxy/**",
+      "extraResources": [
+        {
+          "from": ".vendor/wireproxy/darwin-arm64",
+          "to": "wireproxy/darwin-arm64"
+        },
+        {
+          "from": ".vendor/wireproxy/darwin-x64",
+          "to": "wireproxy/darwin-x64"
+        }
+      ]
+    },
+    "win": {
+      "icon": "ui/macos/Resources/AppIcon-1024.png",
+      "target": [
+        "nsis"
+      ],
+      "artifactName": "${productName} Setup ${version}.${ext}",
+      "extraResources": [
+        {
+          "from": ".vendor/wireproxy/win32-x64",
+          "to": "wireproxy/win32-x64"
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  }
+}

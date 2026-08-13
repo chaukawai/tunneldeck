@@ -2,7 +2,7 @@
 
 ## Product thesis
 
-TunnelDeck gives technical Mac users one calm place to see and control which application uses a private route. The interface has one job: make the active path, its state, and the next safe action immediately legible.
+TunnelDeck gives technical desktop users one calm place to see and control which application uses a private route. The interface has one job: make the active path, its state, and the next safe action immediately legible across macOS and Windows.
 
 The visual metaphor is a network operations deck at night: quiet, precise, low-glare, and alive only where traffic is moving.
 
@@ -12,7 +12,7 @@ The visual metaphor is a network operations deck at night: quiet, precise, low-g
 2. **State must be observable.** Never communicate live routing through color alone. Pair color with text, icon, and actionable status copy.
 3. **One system, many apps.** Shared tunnel controls stay visually stable while the selected application changes.
 4. **Calm until attention is needed.** Mint indicates healthy activity; amber is reserved for a condition requiring action.
-5. **Native over ornamental.** Use SwiftUI behavior, SF Symbols, macOS controls, and restrained materials. Avoid decorative dashboard furniture.
+5. **Desktop over ornamental.** Use platform-native dialogs, secure desktop behavior, and restrained materials. The shared UI must not read like a browser page.
 6. **Technical without being hostile.** Use plain verbs for actions and monospace only for routing metadata, ports, IPs, and state labels.
 
 ## Color tokens
