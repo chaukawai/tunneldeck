@@ -1224,14 +1224,26 @@ final class TunnelController: ObservableObject {
 
     func importVPNConfig() {
         let panel = NSOpenPanel()
+        let openDelegate = ConfFileOpenPanelDelegate()
         panel.title = "Import VPN config"
         panel.prompt = "Import"
-        panel.allowedContentTypes = [
-            UTType(filenameExtension: "conf") ?? .data
-        ]
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
+        // WireGuard exports are often typed as public.plain-text / public.data, so
+        // UTType(filenameExtension: "conf") alone greys them out. Enable by extension.
+        panel.allowedContentTypes = [
+            UTType(importedAs: "local.tunneldeck.wireguard-config"),
+            UTType(filenameExtension: "conf") ?? .data,
+            .plainText,
+            .utf8PlainText,
+            .text,
+            .data
+        ]
+        panel.delegate = openDelegate
 
         guard panel.runModal() == .OK, let source = panel.url else { return }
+        _ = openDelegate
 
         do {
             let contents = try String(contentsOf: source, encoding: .utf8)
@@ -1762,6 +1774,19 @@ enum DeckError: LocalizedError {
         switch self {
         case .message(let message): return message
         }
+    }
+}
+
+private final class ConfFileOpenPanelDelegate: NSObject, NSOpenSavePanelDelegate {
+    func panel(_ sender: Any, shouldEnable url: URL) -> Bool {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else {
+            return false
+        }
+        if isDirectory.boolValue {
+            return true
+        }
+        return url.pathExtension.lowercased() == "conf"
     }
 }
 

@@ -81,7 +81,7 @@ Use active, operational language:
 
 Do not show multiline command output directly as the main status. Parse or summarize it, and send detailed diagnostics to logs.
 
-For WireGuard import panels, filter with `UTType(filenameExtension: "conf")`; `.plainText` alone can cause macOS to disable valid `.conf` files.
+For WireGuard import panels, do not rely on `UTType(filenameExtension: "conf")` alone — Launch Services often types exports as `public.plain-text` / `public.data`, which greys them out. Declare `local.tunneldeck.wireguard-config` in Info.plist, allow that type plus plain text / data, and use `NSOpenSavePanelDelegate.panel(_:shouldEnable:)` to enable only `.conf` by extension. Content is still validated by `validateWireGuardConfig`.
 
 ## Validation
 
