@@ -5,7 +5,12 @@ const path = require("node:path");
 const test = require("node:test");
 const { ConfigStore } = require("../main/services/config-store");
 const { AppStore } = require("../main/services/app-store");
-const { detectCodexCli, registeredApps } = require("../main/services/app-launcher");
+const {
+  detectCodexCli,
+  launch,
+  registeredApps,
+  windowsConsoleLaunchSpec
+} = require("../main/services/app-launcher");
 const {
   UpdateService,
   googleDriveDownloadUrl,
@@ -128,6 +133,38 @@ test("Microsoft Store Codex desktop and CLI are detected from the package root",
   assert.equal(apps.find((app) => app.id === "registered:codex-cli")?.path, cliPath);
 });
 
+test("Microsoft Store Codex launches directly with proxy settings", async (t) => {
+  const root = temporaryDirectory(t);
+  const desktopPath = path.join(root, "WindowsApps", "OpenAI.Codex_1", "app", "ChatGPT.exe");
+  fs.mkdirSync(path.dirname(desktopPath), { recursive: true });
+  fs.writeFileSync(desktopPath, "desktop");
+  let launched;
+
+  await launch({
+    id: "registered:codex",
+    displayName: "Codex",
+    launchMode: "desktop",
+    path: desktopPath
+  }, {
+    platform: "win32",
+    processSpawner: async (command, args, options) => {
+      launched = { command, args, options };
+    }
+  });
+
+  assert.equal(launched.command, desktopPath);
+  assert.deepEqual(launched.args, [
+    "--proxy-server=socks5://127.0.0.1:25344",
+    "--proxy-bypass-list=localhost;127.0.0.1;::1;<local>"
+  ]);
+  assert.equal(launched.options.cwd, path.dirname(desktopPath));
+  assert.equal(launched.options.windowsHide, false);
+  assert.equal(launched.options.env.HTTP_PROXY, "http://127.0.0.1:25345");
+  assert.equal(launched.options.env.HTTPS_PROXY, "http://127.0.0.1:25345");
+  assert.equal(launched.options.env.ALL_PROXY, "socks5://127.0.0.1:25344");
+  assert.equal(launched.options.env.NO_PROXY, "localhost,127.0.0.1,::1,.local");
+});
+
 test("Windows Store executables are staged once for launching", (t) => {
   const { stageWindowsStoreExecutable } = require("../main/services/app-launcher");
   const root = temporaryDirectory(t);
@@ -140,6 +177,36 @@ test("Windows Store executables are staged once for launching", (t) => {
   const second = stageWindowsStoreExecutable(source, staging);
   assert.equal(first, second);
   assert.equal(fs.readFileSync(first, "utf8"), "store-cli-binary");
+});
+
+test("Windows console fallback passes the Codex path through one command interpreter", () => {
+  const executablePath = "C:\\Program Files\\OpenAI Codex\\codex.exe";
+  const workingDirectory = "C:\\Users\\Example User\\project";
+  const spec = windowsConsoleLaunchSpec(executablePath, {
+    workingDirectory,
+    windowsTerminal: null
+  });
+
+  assert.equal(spec.command, process.env.ComSpec || "cmd.exe");
+  assert.deepEqual(spec.args, ["/d", "/k", executablePath]);
+  assert.equal(spec.options.cwd, workingDirectory);
+  assert.equal(spec.options.windowsHide, false);
+  assert.equal(spec.args.includes("start"), false);
+  assert.equal(spec.args.some((argument) => argument.includes(`"${executablePath}"`)), false);
+});
+
+test("Windows Terminal receives the Codex path as a separate argument", () => {
+  const executablePath = "C:\\Program Files\\OpenAI Codex\\codex.exe";
+  const workingDirectory = "C:\\Users\\Example User\\project";
+  const terminalPath = "C:\\WindowsApps\\wt.exe";
+  const spec = windowsConsoleLaunchSpec(executablePath, {
+    workingDirectory,
+    windowsTerminal: terminalPath
+  });
+
+  assert.equal(spec.command, terminalPath);
+  assert.deepEqual(spec.args, ["-d", workingDirectory, executablePath]);
+  assert.equal(spec.options.cwd, undefined);
 });
 
 test("Google Drive share links become public file download URLs", () => {

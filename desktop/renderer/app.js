@@ -82,8 +82,11 @@ function render(next) {
   const degraded = state.tunnel.degraded;
   const update = state.update;
   document.body.dataset.platform = state.platform;
+  document.title = state.runtimeMode === "project" ? "TunnelDeck — Project" : "TunnelDeck";
 
-  elements.platform.textContent = state.platform === "darwin" ? "macOS" : state.platform === "win32" ? "Windows" : state.platform;
+  // Keep project builds visibly distinct while preserving the installed UI label.
+  const platformName = state.platform === "darwin" ? "macOS" : state.platform === "win32" ? "Windows" : state.platform;
+  elements.platform.textContent = state.runtimeMode === "project" ? `${platformName} · project` : platformName;
   elements.originName.textContent = state.platform === "win32" ? "This PC" : "This Mac";
   elements.appEyebrow.textContent = selectedApp?.displayName || "selected app";
   elements.destinationIcon.textContent = cliSelected ? ">_" : "⌘";

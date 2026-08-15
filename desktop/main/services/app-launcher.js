@@ -136,7 +136,7 @@ function stageWindowsStoreExecutable(sourcePath, stagingDirectory) {
 function translateSpawnError(error, command) {
   if (error?.code === "EPERM" || error?.code === "EACCES") {
     return new Error(
-      `Windows blocked launching ${path.basename(command)}. Microsoft Store apps cannot be started with proxy flags — use Codex CLI, or install a non-Store Codex build.`
+      `Windows blocked launching ${path.basename(command)}. Use Codex CLI or choose a locally executable application build.`
     );
   }
   return error instanceof Error ? error : new Error(String(error));
@@ -236,12 +236,13 @@ function registeredApps(options = {}) {
   const apps = [];
   for (const id of Object.keys(platformCandidates)) {
     const paths = desktopAppCandidates(id, { ...options, platform });
+    const installedPath = paths.find((candidate) => candidate && fs.existsSync(candidate)) || null;
     apps.push({
       id: `registered:${id}`,
       displayName: id[0].toUpperCase() + id.slice(1),
       kind: "registered",
       launchMode: "desktop",
-      path: paths.find((candidate) => candidate && fs.existsSync(candidate)) || null,
+      path: installedPath,
       compatibilityLabel: "Verified route"
     });
     if (id === "codex") {
@@ -258,9 +259,8 @@ function registeredApps(options = {}) {
   return apps;
 }
 
-function proxyEnvironment() {
+function proxyVariables() {
   return {
-    ...process.env,
     HTTP_PROXY: "http://127.0.0.1:25345",
     HTTPS_PROXY: "http://127.0.0.1:25345",
     ALL_PROXY: "socks5://127.0.0.1:25344",
@@ -270,6 +270,10 @@ function proxyEnvironment() {
     all_proxy: "socks5://127.0.0.1:25344",
     no_proxy: "localhost,127.0.0.1,::1,.local"
   };
+}
+
+function proxyEnvironment() {
+  return { ...process.env, ...proxyVariables() };
 }
 
 function shellQuote(value) {
@@ -287,30 +291,26 @@ function findWindowsTerminal() {
   return candidate && existingFile(candidate) ? candidate : null;
 }
 
-async function launchWindowsConsole(executablePath, { workingDirectory, environment }) {
-  const windowsTerminal = findWindowsTerminal();
+function windowsConsoleLaunchSpec(executablePath, { workingDirectory, windowsTerminal } = {}) {
   if (windowsTerminal) {
-    await spawnDetached(windowsTerminal, ["-d", workingDirectory, executablePath], {
-      env: environment,
-      windowsHide: false
-    });
-    return;
+    return {
+      command: windowsTerminal,
+      args: ["-d", workingDirectory, executablePath],
+      options: { windowsHide: false }
+    };
   }
 
-  // Electron is a GUI subsystem app; spawning cmd directly often creates no visible console.
-  // `start` forces a new console window for the Codex CLI session.
-  const commandInterpreter = process.env.ComSpec || "cmd.exe";
-  const command = /\.(cmd|bat)$/i.test(executablePath)
-    ? `call "${executablePath}"`
-    : `"${executablePath}"`;
-  await spawnDetached(
-    commandInterpreter,
-    ["/c", "start", "TunnelDeck Codex CLI", "/D", workingDirectory, commandInterpreter, "/d", "/k", command],
-    {
-      env: environment,
-      windowsHide: true
-    }
-  );
+  return {
+    command: process.env.ComSpec || "cmd.exe",
+    args: ["/d", "/k", executablePath],
+    options: { cwd: workingDirectory, windowsHide: false }
+  };
+}
+
+async function launchWindowsConsole(executablePath, { workingDirectory, environment }) {
+  const windowsTerminal = findWindowsTerminal();
+  const spec = windowsConsoleLaunchSpec(executablePath, { workingDirectory, windowsTerminal });
+  await spawnDetached(spec.command, spec.args, { ...spec.options, env: environment });
 }
 
 async function launchCodexCli(appDescriptor, { workingDirectory, launcherDirectory, stagingDirectory } = {}) {
@@ -360,17 +360,13 @@ async function launchCodexCli(appDescriptor, { workingDirectory, launcherDirecto
 }
 
 async function launch(appDescriptor, options = {}) {
+  const platform = options.platform || process.platform;
   if (!appDescriptor?.path || !fs.existsSync(appDescriptor.path)) {
     throw new Error(`${appDescriptor?.displayName || "The selected app"} was not found.`);
   }
   if (appDescriptor.launchMode === "cli") {
     await launchCodexCli(appDescriptor, options);
     return;
-  }
-  if (process.platform === "win32" && isWindowsStorePath(appDescriptor.path)) {
-    throw new Error(
-      "Microsoft Store Codex cannot be launched with private-route proxy flags. Windows blocks CreateProcess for WindowsApps. Use Codex CLI in TunnelDeck, or install a non-Store Codex build."
-    );
   }
   const proxyArguments = [
     "--proxy-server=socks5://127.0.0.1:25344",
@@ -380,11 +376,18 @@ async function launch(appDescriptor, options = {}) {
 
   let command = appDescriptor.path;
   let args = proxyArguments;
-  if (process.platform === "darwin" && appDescriptor.path.endsWith(".app")) {
+  if (platform === "darwin" && appDescriptor.path.endsWith(".app")) {
     command = "/usr/bin/open";
     args = ["-na", appDescriptor.path, "--args", ...proxyArguments];
   }
-  await spawnDetached(command, args, { env: environment, windowsHide: false });
+  const processSpawner = options.processSpawner || spawnDetached;
+  await processSpawner(command, args, {
+    env: environment,
+    windowsHide: false,
+    ...(platform === "win32" && isWindowsStorePath(command)
+      ? { cwd: path.dirname(command) }
+      : {})
+  });
 }
 
 function isRunning(appDescriptor) {
@@ -429,6 +432,7 @@ module.exports = {
   resolveWindowsStoreCodexRoot,
   isWindowsStorePath,
   stageWindowsStoreExecutable,
+  windowsConsoleLaunchSpec,
   registeredApps,
   launch,
   isRunning,

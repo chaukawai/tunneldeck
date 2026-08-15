@@ -90,6 +90,7 @@ async function getState() {
   }
   return {
     platform: process.platform,
+    runtimeMode: app.isPackaged ? "installed" : "project",
     profiles,
     selectedProfileId,
     registeredApps: apps,

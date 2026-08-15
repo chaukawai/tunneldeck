@@ -69,7 +69,7 @@ runtime/
 4. Import 自己 VPN provider 匯出嘅 WireGuard `.conf`。
 5. Start tunnel，然後喺 Registered 或 Custom 選擇並 launch application；Codex CLI 會自動偵測。
 
-Installer 已包含 Windows x64 Electron runtime 同 `wireproxy.exe`。如果 Codex／Claude 係 Microsoft Store 或非標準位置安裝，請用 `Select application…` 選擇實際 `.exe`；佢會標示 `Compatibility not verified`。
+Installer 已包含 Windows x64 Electron runtime 同 `wireproxy.exe`。TunnelDeck 會自動偵測 Microsoft Store 版 Codex，並直接啟動佢嘅 FullTrust executable，將 private-route proxy flags 同 process environment 傳入 Codex GUI 及其 app-server。其他非標準位置安裝嘅 application 可用 `Select application…` 選擇實際 `.exe`；佢會標示 `Compatibility not verified`。
 
 ### macOS
 
@@ -97,6 +97,8 @@ Run shared app：
 npm run desktop:fetch-runtime
 npm run desktop:dev
 ```
+
+`desktop:dev` 會直接使用 project source，並監察 `desktop/` 同 `package.json`；儲存改動後會完整 restart Electron，自動套用 main process、preload 同 renderer 更新。Project version 會沿用 installer version 嘅 per-user TunnelDeck data，但兩者唔可以同時運行。
 
 或者喺 macOS 使用 project CLI；第一次執行會自動 `npm install`：
 
