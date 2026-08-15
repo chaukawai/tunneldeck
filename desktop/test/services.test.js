@@ -108,6 +108,40 @@ test("Codex CLI appears as a verified registered integration", (t) => {
   assert.equal(integration.compatibilityLabel, "Verified CLI route");
 });
 
+test("Microsoft Store Codex desktop and CLI are detected from the package root", (t) => {
+  const root = temporaryDirectory(t);
+  const desktopPath = path.join(root, "app", "ChatGPT.exe");
+  const cliPath = path.join(root, "app", "resources", "codex.exe");
+  fs.mkdirSync(path.dirname(desktopPath), { recursive: true });
+  fs.mkdirSync(path.dirname(cliPath), { recursive: true });
+  fs.writeFileSync(desktopPath, "desktop");
+  fs.writeFileSync(cliPath, "cli");
+
+  const apps = registeredApps({
+    platform: "win32",
+    environment: { PATH: "" },
+    homeDirectory: path.join(root, "empty-home"),
+    storeCodexRoot: root
+  });
+
+  assert.equal(apps.find((app) => app.id === "registered:codex")?.path, desktopPath);
+  assert.equal(apps.find((app) => app.id === "registered:codex-cli")?.path, cliPath);
+});
+
+test("Windows Store executables are staged once for launching", (t) => {
+  const { stageWindowsStoreExecutable } = require("../main/services/app-launcher");
+  const root = temporaryDirectory(t);
+  const source = path.join(root, "WindowsApps", "OpenAI.Codex_1", "app", "resources", "codex.exe");
+  const staging = path.join(root, "staged");
+  fs.mkdirSync(path.dirname(source), { recursive: true });
+  fs.writeFileSync(source, "store-cli-binary");
+
+  const first = stageWindowsStoreExecutable(source, staging);
+  const second = stageWindowsStoreExecutable(source, staging);
+  assert.equal(first, second);
+  assert.equal(fs.readFileSync(first, "utf8"), "store-cli-binary");
+});
+
 test("Google Drive share links become public file download URLs", () => {
   assert.equal(
     googleDriveDownloadUrl("https://drive.google.com/file/d/abc123/view?usp=sharing"),

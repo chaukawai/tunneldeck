@@ -25,6 +25,11 @@ const desktopCandidates = {
   }
 };
 
+const APPX_PACKAGES_KEY =
+  "HKCU\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\Repository\\Packages";
+
+let cachedWindowsStoreCodexRoot;
+
 function existingFile(candidate) {
   if (!candidate) return false;
   try {
@@ -46,8 +51,144 @@ function nestedCodexCandidates(homeDirectory, platform) {
   }
 }
 
-function codexCliCandidates({ platform = process.platform, environment = process.env, homeDirectory = os.homedir() } = {}) {
-  const executableNames = platform === "win32" ? ["codex.exe", "codex.cmd", "codex.bat"] : ["codex"];
+function resolveWindowsStoreCodexRoot({ platform = process.platform, storeCodexRoot } = {}) {
+  if (storeCodexRoot) return storeCodexRoot;
+  if (platform !== "win32") return null;
+  if (cachedWindowsStoreCodexRoot !== undefined) return cachedWindowsStoreCodexRoot;
+
+  const listed = spawnSync("reg", ["query", APPX_PACKAGES_KEY], {
+    encoding: "utf8",
+    windowsHide: true,
+    timeout: 5000
+  });
+  if (listed.status !== 0) {
+    cachedWindowsStoreCodexRoot = null;
+    return null;
+  }
+
+  const packageKeys = String(listed.stdout || "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => /\\OpenAI\.Codex_/i.test(line))
+    .sort()
+    .reverse();
+
+  for (const packageKey of packageKeys) {
+    const queried = spawnSync("reg", ["query", packageKey, "/v", "PackageRootFolder"], {
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: 5000
+    });
+    const match = String(queried.stdout || "").match(/PackageRootFolder\s+REG_\w+\s+(.+)$/im);
+    const root = match?.[1]?.trim();
+    if (root && fs.existsSync(root)) {
+      cachedWindowsStoreCodexRoot = root;
+      return root;
+    }
+  }
+
+  cachedWindowsStoreCodexRoot = null;
+  return null;
+}
+
+function windowsStoreCodexDesktopPath(options = {}) {
+  const root = resolveWindowsStoreCodexRoot(options);
+  // Store package UI process is ChatGPT.exe; app\Codex.exe is a blocked stub.
+  return root ? path.join(root, "app", "ChatGPT.exe") : null;
+}
+
+function windowsStoreCodexCliPath(options = {}) {
+  const root = resolveWindowsStoreCodexRoot(options);
+  return root ? path.join(root, "app", "resources", "codex.exe") : null;
+}
+
+function isWindowsStorePath(candidate) {
+  if (!candidate) return false;
+  const normalized = path.normalize(String(candidate)).toLowerCase();
+  return normalized.includes(`${path.sep}windowsapps${path.sep}`);
+}
+
+function stageWindowsStoreExecutable(sourcePath, stagingDirectory) {
+  if (!stagingDirectory) {
+    throw new Error("Codex launcher storage is unavailable.");
+  }
+  fs.mkdirSync(stagingDirectory, { recursive: true });
+  const stagedPath = path.join(stagingDirectory, `staged-${path.basename(sourcePath).toLowerCase()}`);
+  const metaPath = `${stagedPath}.meta.json`;
+  const stat = fs.statSync(sourcePath);
+  const signature = { sourcePath, size: stat.size, mtimeMs: stat.mtimeMs };
+  try {
+    const previous = JSON.parse(fs.readFileSync(metaPath, "utf8"));
+    if (
+      previous.sourcePath === signature.sourcePath
+      && previous.size === signature.size
+      && previous.mtimeMs === signature.mtimeMs
+      && fs.existsSync(stagedPath)
+    ) {
+      return stagedPath;
+    }
+  } catch {}
+  fs.copyFileSync(sourcePath, stagedPath);
+  fs.writeFileSync(metaPath, JSON.stringify(signature));
+  return stagedPath;
+}
+
+function translateSpawnError(error, command) {
+  if (error?.code === "EPERM" || error?.code === "EACCES") {
+    return new Error(
+      `Windows blocked launching ${path.basename(command)}. Microsoft Store apps cannot be started with proxy flags — use Codex CLI, or install a non-Store Codex build.`
+    );
+  }
+  return error instanceof Error ? error : new Error(String(error));
+}
+
+function spawnDetached(command, args, options = {}) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let child;
+    try {
+      child = spawn(command, args, {
+        ...options,
+        detached: true,
+        stdio: "ignore"
+      });
+    } catch (error) {
+      reject(translateSpawnError(error, command));
+      return;
+    }
+    child.once("error", (error) => {
+      if (settled) return;
+      settled = true;
+      reject(translateSpawnError(error, command));
+    });
+    child.unref();
+    setImmediate(() => {
+      if (settled) return;
+      settled = true;
+      resolve(child);
+    });
+  });
+}
+
+function desktopAppCandidates(id, options = {}) {
+  const platform = options.platform || process.platform;
+  const candidates = [...(desktopCandidates[platform]?.[id] || [])];
+  if (platform === "win32" && id === "codex") {
+    const storeDesktop = windowsStoreCodexDesktopPath(options);
+    if (storeDesktop) candidates.push(storeDesktop);
+  }
+  return candidates;
+}
+
+function codexCliCandidates({
+  platform = process.platform,
+  environment = process.env,
+  homeDirectory = os.homedir(),
+  storeCodexRoot
+} = {}) {
+  const executableNames = platform === "win32"
+    ? ["codex.exe", "codex.cmd", "codex.bat", "codex-x86_64-pc-windows-msvc.exe"]
+    : ["codex"];
   const pathCandidates = String(environment.PATH || "")
     .split(path.delimiter)
     .filter(Boolean)
@@ -55,6 +196,7 @@ function codexCliCandidates({ platform = process.platform, environment = process
   const configured = environment.TUNNELDECK_CODEX_CLI_PATH
     ? [path.resolve(environment.TUNNELDECK_CODEX_CLI_PATH)]
     : [];
+  const storeCli = platform === "win32" ? windowsStoreCodexCliPath({ platform, storeCodexRoot }) : null;
   const known = platform === "darwin"
     ? [
         path.join(homeDirectory, ".local", "bin", "codex"),
@@ -71,7 +213,8 @@ function codexCliCandidates({ platform = process.platform, environment = process
       ? [
           path.join(environment.APPDATA || "", "npm", "codex.cmd"),
           path.join(environment.LOCALAPPDATA || "", "Programs", "Codex", "codex.exe"),
-          path.join(environment.USERPROFILE || homeDirectory, ".local", "bin", "codex.exe")
+          path.join(environment.USERPROFILE || homeDirectory, ".local", "bin", "codex.exe"),
+          ...(storeCli ? [storeCli] : [])
         ]
       : [
           path.join(homeDirectory, ".local", "bin", "codex"),
@@ -91,7 +234,8 @@ function registeredApps(options = {}) {
   const platform = options.platform || process.platform;
   const platformCandidates = desktopCandidates[platform] || {};
   const apps = [];
-  for (const [id, paths] of Object.entries(platformCandidates)) {
+  for (const id of Object.keys(platformCandidates)) {
+    const paths = desktopAppCandidates(id, { ...options, platform });
     apps.push({
       id: `registered:${id}`,
       displayName: id[0].toUpperCase() + id.slice(1),
@@ -132,11 +276,55 @@ function shellQuote(value) {
   return `'${String(value).replaceAll("'", `'\\''`)}'`;
 }
 
-function launchCodexCli(appDescriptor, { workingDirectory, launcherDirectory } = {}) {
+function findWindowsTerminal() {
+  if (process.platform !== "win32") return null;
+  const result = spawnSync("where", ["wt.exe"], { encoding: "utf8", windowsHide: true });
+  if (result.status !== 0) return null;
+  const candidate = String(result.stdout || "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find(Boolean);
+  return candidate && existingFile(candidate) ? candidate : null;
+}
+
+async function launchWindowsConsole(executablePath, { workingDirectory, environment }) {
+  const windowsTerminal = findWindowsTerminal();
+  if (windowsTerminal) {
+    await spawnDetached(windowsTerminal, ["-d", workingDirectory, executablePath], {
+      env: environment,
+      windowsHide: false
+    });
+    return;
+  }
+
+  // Electron is a GUI subsystem app; spawning cmd directly often creates no visible console.
+  // `start` forces a new console window for the Codex CLI session.
+  const commandInterpreter = process.env.ComSpec || "cmd.exe";
+  const command = /\.(cmd|bat)$/i.test(executablePath)
+    ? `call "${executablePath}"`
+    : `"${executablePath}"`;
+  await spawnDetached(
+    commandInterpreter,
+    ["/c", "start", "TunnelDeck Codex CLI", "/D", workingDirectory, commandInterpreter, "/d", "/k", command],
+    {
+      env: environment,
+      windowsHide: true
+    }
+  );
+}
+
+async function launchCodexCli(appDescriptor, { workingDirectory, launcherDirectory, stagingDirectory } = {}) {
   if (!workingDirectory || !fs.statSync(workingDirectory).isDirectory()) {
     throw new Error("Choose a valid project folder for Codex CLI.");
   }
   const environment = proxyEnvironment();
+  let executablePath = appDescriptor.path;
+  if (process.platform === "win32" && isWindowsStorePath(executablePath)) {
+    executablePath = stageWindowsStoreExecutable(
+      executablePath,
+      stagingDirectory || launcherDirectory
+    );
+  }
   if (process.platform === "darwin") {
     if (!launcherDirectory) throw new Error("Codex CLI launcher storage is unavailable.");
     fs.mkdirSync(launcherDirectory, { recursive: true, mode: 0o700 });
@@ -153,7 +341,7 @@ function launchCodexCli(appDescriptor, { workingDirectory, launcherDirectory } =
       `export all_proxy=${shellQuote(environment.all_proxy)}`,
       `export no_proxy=${shellQuote(environment.no_proxy)}`,
       `cd -- ${shellQuote(workingDirectory)} || exit 1`,
-      `exec ${shellQuote(appDescriptor.path)}`,
+      `exec ${shellQuote(executablePath)}`,
       ""
     ].join("\n");
     fs.writeFileSync(launcherPath, script, { mode: 0o700 });
@@ -165,31 +353,24 @@ function launchCodexCli(appDescriptor, { workingDirectory, launcherDirectory } =
     return;
   }
   if (process.platform === "win32") {
-    const commandInterpreter = process.env.ComSpec || "cmd.exe";
-    const command = /\.(cmd|bat)$/i.test(appDescriptor.path)
-      ? `call "${appDescriptor.path}"`
-      : `"${appDescriptor.path}"`;
-    const child = spawn(commandInterpreter, ["/d", "/k", command], {
-      cwd: workingDirectory,
-      detached: true,
-      stdio: "ignore",
-      env: environment,
-      windowsHide: false
-    });
-    child.on("error", () => {});
-    child.unref();
+    await launchWindowsConsole(executablePath, { workingDirectory, environment });
     return;
   }
   throw new Error("Codex CLI launch is currently available on macOS and Windows.");
 }
 
-function launch(appDescriptor, options = {}) {
+async function launch(appDescriptor, options = {}) {
   if (!appDescriptor?.path || !fs.existsSync(appDescriptor.path)) {
     throw new Error(`${appDescriptor?.displayName || "The selected app"} was not found.`);
   }
   if (appDescriptor.launchMode === "cli") {
-    launchCodexCli(appDescriptor, options);
+    await launchCodexCli(appDescriptor, options);
     return;
+  }
+  if (process.platform === "win32" && isWindowsStorePath(appDescriptor.path)) {
+    throw new Error(
+      "Microsoft Store Codex cannot be launched with private-route proxy flags. Windows blocks CreateProcess for WindowsApps. Use Codex CLI in TunnelDeck, or install a non-Store Codex build."
+    );
   }
   const proxyArguments = [
     "--proxy-server=socks5://127.0.0.1:25344",
@@ -203,9 +384,7 @@ function launch(appDescriptor, options = {}) {
     command = "/usr/bin/open";
     args = ["-na", appDescriptor.path, "--args", ...proxyArguments];
   }
-  const child = spawn(command, args, { detached: true, stdio: "ignore", env: environment, windowsHide: false });
-  child.on("error", () => {});
-  child.unref();
+  await spawnDetached(command, args, { env: environment, windowsHide: false });
 }
 
 function isRunning(appDescriptor) {
@@ -247,6 +426,9 @@ function quit(appDescriptor) {
 module.exports = {
   codexCliCandidates,
   detectCodexCli,
+  resolveWindowsStoreCodexRoot,
+  isWindowsStorePath,
+  stageWindowsStoreExecutable,
   registeredApps,
   launch,
   isRunning,

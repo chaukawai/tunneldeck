@@ -37,11 +37,40 @@ const elements = {
 
 let state;
 let busy = false;
+let pinnedActivity = null;
 
-function setActivity(title, message, error = false) {
+const ERROR_PIN_MS = 20_000;
+const NOTICE_PIN_MS = 8_000;
+
+function setActivity(title, message, error = false, pinMs = 0) {
   elements.activity.classList.toggle("error", error);
   elements.activityTitle.textContent = title;
   elements.activityMessage.textContent = message;
+  if (pinMs > 0) {
+    pinnedActivity = {
+      title,
+      message,
+      error,
+      until: Date.now() + pinMs
+    };
+  }
+}
+
+function applyDefaultActivity(profile, live, degraded, cliSelected) {
+  if (pinnedActivity) {
+    if (Date.now() < pinnedActivity.until) {
+      elements.activity.classList.toggle("error", pinnedActivity.error);
+      elements.activityTitle.textContent = pinnedActivity.title;
+      elements.activityMessage.textContent = pinnedActivity.message;
+      return;
+    }
+    pinnedActivity = null;
+  }
+  if (degraded) setActivity("Route degraded", "Wireproxy is running, but one or both local proxy ports are unavailable.", true);
+  else if (live && cliSelected) setActivity("Route live", "Codex CLI was detected. Open it in a project folder when ready.");
+  else if (live) setActivity("Route live", `${profile?.label || "Selected"} tunnel is ready for applications.`);
+  else if (profile) setActivity("Route ready", "Start the tunnel when you are ready.");
+  else setActivity("Profile required", "Import a WireGuard config to continue.");
 }
 
 function render(next) {
@@ -91,7 +120,7 @@ function render(next) {
       elements.profileDeleteMenu.hidden = true;
       elements.deleteProfile.setAttribute("aria-expanded", "false");
       if (inUse) {
-        setActivity("Profile in use", "Stop the live tunnel before deleting this VPN profile.", true);
+        setActivity("Profile in use", "Stop the live tunnel before deleting this VPN profile.", true, ERROR_PIN_MS);
         return;
       }
       if (!confirm(`Delete ${item.label} and its copied config?`)) return;
@@ -183,11 +212,7 @@ function render(next) {
     elements.downloadUpdate.disabled = busy;
   }
   if (!busy) {
-    if (degraded) setActivity("Route degraded", "Wireproxy is running, but one or both local proxy ports are unavailable.", true);
-    else if (live && cliSelected) setActivity("Route live", "Codex CLI was detected. Open it in a project folder when ready.");
-    else if (live) setActivity("Route live", `${profile?.label || "Selected"} tunnel is ready for applications.`);
-    else if (profile) setActivity("Route ready", "Start the tunnel when you are ready.");
-    else setActivity("Profile required", "Import a WireGuard config to continue.");
+    applyDefaultActivity(profile, live, degraded, cliSelected);
   }
 }
 
@@ -201,12 +226,12 @@ async function perform(message, action) {
     busy = false;
     elements.loading.hidden = true;
     render(next);
-    if (next.notice) setActivity("Completed", next.notice);
+    if (next.notice) setActivity("Completed", next.notice, false, NOTICE_PIN_MS);
   } catch (error) {
     busy = false;
     elements.loading.hidden = true;
+    setActivity("Action failed", error.message || String(error), true, ERROR_PIN_MS);
     if (state) render(state);
-    setActivity("Action failed", error.message || String(error), true);
   }
 }
 

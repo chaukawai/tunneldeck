@@ -229,9 +229,10 @@ ipcMain.handle("app:launch", async () => {
       properties: ["openDirectory"]
     });
     if (result.canceled || !result.filePaths[0]) return getState();
-    launch(selectedApp, {
+    await launch(selectedApp, {
       workingDirectory: result.filePaths[0],
-      launcherDirectory: path.join(app.getPath("userData"), "runtime", "launchers")
+      launcherDirectory: path.join(app.getPath("userData"), "runtime", "launchers"),
+      stagingDirectory: path.join(app.getPath("userData"), "runtime", "staged-apps")
     });
     return { ...(await getState()), notice: `Codex CLI opened in ${path.basename(result.filePaths[0])}.` };
   }
@@ -255,7 +256,7 @@ ipcMain.handle("app:launch", async () => {
       throw new Error(`${selectedApp.displayName} did not close. Quit it manually, then try again.`);
     }
   }
-  launch(selectedApp);
+  await launch(selectedApp);
   return { ...(await getState()), notice: `${selectedApp.displayName} launched through the shared route.` };
 });
 
