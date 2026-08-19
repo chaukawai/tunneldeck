@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld("tunnelDeck", {
   removeCustomApp: (id) => ipcRenderer.invoke("app:remove-custom", id),
   launchApp: () => ipcRenderer.invoke("app:launch"),
   downloadRoutedInstaller: () => ipcRenderer.invoke("app:download-routed-installer"),
+  enableUpdaterProxy: () => ipcRenderer.invoke("app:enable-updater-proxy"),
+  disableUpdaterProxy: () => ipcRenderer.invoke("app:disable-updater-proxy"),
   openLogs: () => ipcRenderer.invoke("runtime:open-logs"),
   checkForUpdates: () => ipcRenderer.invoke("update:check"),
   openUpdateDownload: () => ipcRenderer.invoke("update:open-download")

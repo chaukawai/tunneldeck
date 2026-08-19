@@ -31,7 +31,7 @@ const elements = {
   appUpdateBanner: document.querySelector("#app-update-banner"),
   appUpdateTitle: document.querySelector("#app-update-title"),
   appUpdateMessage: document.querySelector("#app-update-message"),
-  downloadAppUpdate: document.querySelector("#download-app-update"),
+  builtInUpdaterAction: document.querySelector("#built-in-updater-action"),
   activity: document.querySelector(".activity"),
   activityTitle: document.querySelector("#activity-title"),
   activityMessage: document.querySelector("#activity-message"),
@@ -60,7 +60,7 @@ function setActivity(title, message, error = false, pinMs = 0) {
   }
 }
 
-function applyDefaultActivity(profile, live, degraded, cliSelected, legacy) {
+function applyDefaultActivity(profile, live, degraded, cliSelected, legacy, updaterProxy) {
   if (pinnedActivity) {
     if (Date.now() < pinnedActivity.until) {
       elements.activity.classList.toggle("error", pinnedActivity.error);
@@ -70,7 +70,9 @@ function applyDefaultActivity(profile, live, degraded, cliSelected, legacy) {
     }
     pinnedActivity = null;
   }
-  if (degraded) setActivity("Route degraded", "Wireproxy is running, but one or both local proxy ports are unavailable.", true);
+  if (updaterProxy.active && !live) setActivity("Restore updater settings", "The tunnel is not live. Restore the original macOS network settings now.", true);
+  else if (updaterProxy.active) setActivity("Updater mode active", "OpenAI update traffic is using the tunnel. Restore the network after the built-in update finishes.");
+  else if (degraded) setActivity("Route degraded", "Wireproxy is running, but one or both local proxy ports are unavailable.", true);
   else if (live && legacy) setActivity("Legacy route adopted", "TunnelDeck 0.2 is safely reusing the healthy route started by TunnelDeck 0.1.");
   else if (live && cliSelected) setActivity("Route live", "Codex CLI was detected. Open it in a project folder when ready.");
   else if (live) setActivity("Route live", `${profile?.label || "Selected"} tunnel is ready for applications.`);
@@ -87,6 +89,7 @@ function render(next) {
   const degraded = state.tunnel.degraded;
   const legacy = state.tunnel.legacy;
   const update = state.update;
+  const updaterProxy = state.updaterProxy;
   document.body.dataset.platform = state.platform;
   document.title = state.runtimeMode === "project" ? "TunnelDeck — Project" : "TunnelDeck";
 
@@ -228,22 +231,33 @@ function render(next) {
     elements.updateMessage.textContent = update.notes || "A newer TunnelDeck installer is ready to download.";
     elements.downloadUpdate.disabled = busy;
   }
-  const routedInstaller = selectedApp?.routedInstaller;
-  elements.appUpdateBanner.hidden = !routedInstaller;
-  if (routedInstaller) {
-    elements.appUpdateTitle.textContent = routedInstaller.title;
+  const builtInUpdater = selectedApp?.builtInUpdater;
+  elements.appUpdateBanner.hidden = !builtInUpdater && !updaterProxy.active;
+  if (updaterProxy.active) {
+    const restoreMinutes = updaterProxy.expiresAt
+      ? Math.max(1, Math.ceil((updaterProxy.expiresAt - Date.now()) / 60_000))
+      : null;
+    elements.appUpdateTitle.textContent = live ? "Updater mode active" : "Restore updater settings";
     elements.appUpdateMessage.textContent = live
-      ? routedInstaller.message
-      : routedInstaller.unavailableMessage;
-    elements.downloadAppUpdate.textContent = routedInstaller.actionLabel;
-    elements.downloadAppUpdate.disabled = busy || !live;
-    elements.downloadAppUpdate.setAttribute(
+      ? `OpenAI domains use the tunnel; all other domains stay direct.${restoreMinutes ? ` Automatic restore in ${restoreMinutes} min.` : ""}`
+      : "The tunnel is not live. Restore the original macOS network settings now.";
+    elements.builtInUpdaterAction.textContent = "Restore network";
+    elements.builtInUpdaterAction.disabled = busy;
+    elements.builtInUpdaterAction.setAttribute("aria-label", "Restore original macOS network settings");
+  } else if (builtInUpdater) {
+    elements.appUpdateTitle.textContent = builtInUpdater.title;
+    elements.appUpdateMessage.textContent = live
+      ? builtInUpdater.message
+      : builtInUpdater.unavailableMessage;
+    elements.builtInUpdaterAction.textContent = builtInUpdater.actionLabel;
+    elements.builtInUpdaterAction.disabled = busy || !live;
+    elements.builtInUpdaterAction.setAttribute(
       "aria-label",
-      `${routedInstaller.actionLabel} for ${selectedApp.displayName}`
+      `${builtInUpdater.actionLabel} for ${selectedApp.displayName}`
     );
   }
   if (!busy) {
-    applyDefaultActivity(profile, live, degraded, cliSelected, legacy);
+    applyDefaultActivity(profile, live, degraded, cliSelected, legacy, updaterProxy);
   }
 }
 
@@ -302,9 +316,9 @@ elements.openLogs.addEventListener("click", () => perform("Opening logs…", asy
 }));
 elements.checkUpdates.addEventListener("click", () => perform("Checking for updates…", window.tunnelDeck.checkForUpdates));
 elements.downloadUpdate.addEventListener("click", () => perform("Opening update download…", window.tunnelDeck.openUpdateDownload));
-elements.downloadAppUpdate.addEventListener("click", () => perform(
-  `Downloading ${state?.selectedApp?.displayName || "app"} installer through the tunnel…`,
-  window.tunnelDeck.downloadRoutedInstaller
+elements.builtInUpdaterAction.addEventListener("click", () => perform(
+  state?.updaterProxy?.active ? "Restoring network settings…" : "Enabling built-in updater mode…",
+  state?.updaterProxy?.active ? window.tunnelDeck.disableUpdaterProxy : window.tunnelDeck.enableUpdaterProxy
 ));
 
 perform("Reading route state…", window.tunnelDeck.getState);

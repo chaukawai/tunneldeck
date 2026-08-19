@@ -4,8 +4,9 @@ const { app, BrowserWindow, dialog, ipcMain, session, shell } = require("electro
 const { ConfigStore } = require("./services/config-store");
 const { AppStore } = require("./services/app-store");
 const { TunnelManager } = require("./services/tunnel-manager");
-const { registeredApps, routedInstallerFor, launch, isRunning, quit } = require("./services/app-launcher");
+const { registeredApps, routedInstallerFor, builtInUpdaterFor, launch, isRunning, quit } = require("./services/app-launcher");
 const { RoutedInstallerService } = require("./services/routed-installer-service");
+const { UpdaterProxyService } = require("./services/updater-proxy-service");
 const { UpdateService } = require("./services/update-service");
 
 const projectRoot = path.resolve(__dirname, "..", "..");
@@ -19,8 +20,10 @@ let appStore;
 let tunnelManager;
 let updateService;
 let routedInstallerService;
+let updaterProxyService;
 let selectedApp = null;
 let selectedProfileId = null;
+let quittingAfterProxyRestore = false;
 
 function updateManifestUrl() {
   if (process.env.TUNNELDECK_UPDATE_MANIFEST_URL) {
@@ -108,11 +111,12 @@ async function getState() {
     customApps,
     selectedApp,
     tunnel,
+    updaterProxy: updaterProxyService.status(),
     update: updateService.status()
   };
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   if (!hasSingleInstanceLock) return;
   configStore = new ConfigStore(app.getPath("userData"));
   appStore = new AppStore(app.getPath("userData"));
@@ -141,7 +145,23 @@ app.whenReady().then(() => {
       return installerSession.fetch(url, options);
     }
   });
+  updaterProxyService = new UpdaterProxyService({ userDataPath: app.getPath("userData") });
+  let updaterProxyRecoveryError = null;
+  try {
+    await updaterProxyService.initialize();
+  } catch (error) {
+    updaterProxyRecoveryError = error;
+  }
   createWindow();
+  if (updaterProxyRecoveryError) {
+    dialog.showMessageBox(window, {
+      type: "warning",
+      buttons: ["Review in TunnelDeck"],
+      title: "Updater proxy needs recovery",
+      message: "TunnelDeck found temporary updater settings from an earlier session.",
+      detail: `${updaterProxyRecoveryError.message}\nUse Restore network in TunnelDeck before quitting.`
+    }).catch(() => {});
+  }
   setTimeout(() => updateService.check().catch(() => {}), 1_500);
   const updateTimer = setInterval(() => updateService.check().catch(() => {}), 24 * 60 * 60 * 1_000);
   updateTimer.unref();
@@ -152,6 +172,23 @@ app.whenReady().then(() => {
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
+});
+
+app.on("before-quit", (event) => {
+  if (quittingAfterProxyRestore || !updaterProxyService?.status().active) return;
+  event.preventDefault();
+  updaterProxyService.stop().then(() => {
+    quittingAfterProxyRestore = true;
+    app.quit();
+  }).catch((error) => {
+    dialog.showMessageBox(window, {
+      type: "warning",
+      buttons: ["Keep TunnelDeck open"],
+      title: "Restore network settings before quitting",
+      message: error.message,
+      detail: "TunnelDeck is staying open so the temporary updater proxy is not left without its local PAC service."
+    }).catch(() => {});
+  });
 });
 
 ipcMain.handle("state:get", getState);
@@ -204,6 +241,7 @@ ipcMain.handle("tunnel:start", async () => {
 });
 
 ipcMain.handle("tunnel:stop", async () => {
+  if (updaterProxyService.status().active) await updaterProxyService.stop();
   await tunnelManager.stop();
   return getState();
 });
@@ -312,6 +350,36 @@ ipcMain.handle("app:download-routed-installer", async () => {
     ...(await getState()),
     notice: `${selectedApp.displayName} installer verified and opened. Quit the app before replacing it.`
   };
+});
+
+ipcMain.handle("app:enable-updater-proxy", async () => {
+  if (!selectedApp) throw new Error("Select an application first.");
+  const updater = builtInUpdaterFor(selectedApp);
+  if (!updater) throw new Error(`Built-in updater mode is unavailable for ${selectedApp.displayName}.`);
+  const tunnel = await tunnelManager.status();
+  if (!tunnel.healthy) throw new Error("Start a healthy tunnel before enabling built-in updater mode.");
+  const profile = configStore.load().find((item) => item.id === tunnel.profileId);
+  const confirmation = await dialog.showMessageBox(window, {
+    type: "warning",
+    buttons: ["Cancel", "Enable for 30 minutes"],
+    defaultId: 1,
+    cancelId: 0,
+    title: `Enable ${selectedApp.displayName} updater mode`,
+    message: `Temporarily route OpenAI update traffic through ${profile?.label || "the live tunnel"}?`,
+    detail: "macOS will request administrator approval. This changes the active network service's automatic proxy settings; other OpenAI apps may also use the tunnel. TunnelDeck saves the original settings and restores them after 30 minutes, when you stop the mode, or before TunnelDeck quits."
+  });
+  if (confirmation.response === 0) return getState();
+  await updaterProxyService.start(updater.domains);
+  if (selectedApp.path) await shell.openPath(selectedApp.path);
+  return {
+    ...(await getState()),
+    notice: `Updater mode active. In ${selectedApp.displayName}, choose Check for Updates; restore the network when the update finishes.`
+  };
+});
+
+ipcMain.handle("app:disable-updater-proxy", async () => {
+  await updaterProxyService.stop();
+  return { ...(await getState()), notice: "Original macOS network settings restored." };
 });
 
 ipcMain.handle("runtime:open-logs", async () => {
