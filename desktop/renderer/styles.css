@@ -14,10 +14,10 @@
 }
 
 * { box-sizing: border-box; }
-body { margin: 0; min-width: 900px; min-height: 620px; background: var(--ink); color: var(--text); }
+body { margin: 0; min-width: 0; min-height: 620px; background: var(--ink); color: var(--text); }
 button, select { font: inherit; }
 button { color: inherit; }
-.shell { display: grid; grid-template-columns: 218px 1fr; min-height: 100vh; background: radial-gradient(circle at 84% 8%, rgba(69,135,255,.1), transparent 34%), linear-gradient(135deg, var(--ink), var(--deep-water)); }
+.shell { display: grid; grid-template-columns: 218px minmax(0, 1fr); min-height: 100vh; background: radial-gradient(circle at 84% 8%, rgba(69,135,255,.1), transparent 34%), linear-gradient(135deg, var(--ink), var(--deep-water)); }
 .sidebar { position: relative; display: flex; flex-direction: column; gap: 30px; padding: 32px 20px 24px; border-right: 1px solid var(--border); background: rgba(3, 14, 23, .46); }
 .brand { display: flex; align-items: center; gap: 10px; }
 .brand-mark { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: rgba(103,230,208,.13); color: var(--mint); }
@@ -93,6 +93,7 @@ select { max-width: 190px; min-width: 145px; padding: 0 34px 0 12px; }
 .update-banner p { display: -webkit-box; overflow: hidden; margin: 4px 0 0; color: var(--secondary); font-size: 10px; white-space: pre-line; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .update-banner button { min-height: 36px; padding: 0 13px; border: 1px solid rgba(255,181,107,.38); border-radius: 9px; background: rgba(255,181,107,.12); color: var(--amber); font-size: 10px; font-weight: 700; cursor: pointer; }
 .update-banner button:hover { background: rgba(255,181,107,.2); }
+.update-banner button:disabled { opacity: .42; cursor: not-allowed; }
 .activity { display: flex; align-items: flex-start; gap: 11px; min-height: 48px; padding: 4px 2px; }
 .activity > span { color: var(--mint); font-size: 10px; padding-top: 4px; }
 .activity b { color: var(--mint); font: 700 9px ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .11em; text-transform: uppercase; }

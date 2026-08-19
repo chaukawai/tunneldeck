@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { Readable } = require("node:stream");
 const test = require("node:test");
 const { ConfigStore } = require("../main/services/config-store");
 const { AppStore } = require("../main/services/app-store");
@@ -9,8 +10,15 @@ const {
   detectCodexCli,
   launch,
   registeredApps,
+  routedInstallerFor,
   windowsConsoleLaunchSpec
 } = require("../main/services/app-launcher");
+const {
+  RoutedInstallerService,
+  parseAllowedUrl,
+  safeFileName,
+  verifyMacDiskImage
+} = require("../main/services/routed-installer-service");
 const {
   UpdateService,
   googleDriveDownloadUrl,
@@ -111,6 +119,18 @@ test("Codex CLI appears as a verified registered integration", (t) => {
   assert.equal(integration.launchMode, "cli");
   assert.equal(integration.path, executablePath);
   assert.equal(integration.compatibilityLabel, "Verified CLI route");
+});
+
+test("Codex desktop exposes safe routed-installer UI metadata on macOS", () => {
+  const integration = registeredApps({ platform: "darwin" })
+    .find((app) => app.id === "registered:codex");
+
+  assert.equal(integration.routedInstaller.actionLabel, "Download via tunnel");
+  assert.equal(integration.routedInstaller.url, undefined);
+  const installer = routedInstallerFor(integration, { platform: "darwin" });
+  assert.equal(installer.url, "https://persistent.oaistatic.com/codex-app-prod/ChatGPT.dmg");
+  assert.equal(routedInstallerFor(integration, { platform: "win32" }), null);
+  assert.equal(routedInstallerFor({ ...integration, kind: "custom" }, { platform: "darwin" }), null);
 });
 
 test("Microsoft Store Codex desktop and CLI are detected from the package root", (t) => {
@@ -285,4 +305,92 @@ test("UpdateService does not require an installer URL when current", async () =>
   const result = await service.check();
   assert.equal(result.available, false);
   assert.equal(result.downloadUrl, null);
+});
+
+test("RoutedInstallerService downloads, verifies and publishes an installer atomically", async (t) => {
+  const root = temporaryDirectory(t);
+  const payload = Buffer.from("signed disk image fixture");
+  let verifiedPath;
+  const service = new RoutedInstallerService({
+    downloadDirectory: path.join(root, "downloads"),
+    platform: "darwin",
+    fetchImpl: async (url, options) => {
+      assert.equal(url, "https://persistent.oaistatic.com/codex-app-prod/ChatGPT.dmg");
+      assert.equal(options.redirect, "follow");
+      return {
+        ok: true,
+        status: 200,
+        url,
+        headers: {
+          get: (name) => name === "content-type"
+            ? "application/x-apple-diskimage"
+            : name === "content-length" ? String(payload.length) : null
+        },
+        body: Readable.from([payload])
+      };
+    },
+    verifyImpl: async (filePath, platform) => {
+      verifiedPath = filePath;
+      assert.equal(platform, "darwin");
+      assert.equal(fs.readFileSync(filePath, "utf8"), payload.toString());
+    }
+  });
+  const installer = routedInstallerFor({
+    id: "registered:codex",
+    kind: "registered",
+    launchMode: "desktop"
+  }, { platform: "darwin" });
+
+  const result = await service.download(installer);
+  assert.equal(result.filePath, path.join(root, "downloads", "ChatGPT.dmg"));
+  assert.equal(result.bytes, payload.length);
+  assert.equal(fs.readFileSync(result.filePath, "utf8"), payload.toString());
+  assert.equal(fs.existsSync(verifiedPath), false);
+  assert.deepEqual(fs.readdirSync(path.dirname(result.filePath)), ["ChatGPT.dmg"]);
+});
+
+test("RoutedInstallerService rejects redirects away from the verified host", async (t) => {
+  const root = temporaryDirectory(t);
+  let verified = false;
+  const service = new RoutedInstallerService({
+    downloadDirectory: path.join(root, "downloads"),
+    platform: "darwin",
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      url: "https://example.com/ChatGPT.dmg",
+      headers: { get: () => "application/x-apple-diskimage" },
+      body: Readable.from(["untrusted"])
+    }),
+    verifyImpl: async () => { verified = true; }
+  });
+  const installer = routedInstallerFor({
+    id: "registered:codex",
+    kind: "registered",
+    launchMode: "desktop"
+  }, { platform: "darwin" });
+
+  await assert.rejects(() => service.download(installer), /verified HTTPS source/);
+  assert.equal(verified, false);
+  assert.deepEqual(fs.readdirSync(path.join(root, "downloads")), []);
+});
+
+test("Routed installer URL, filename and Gatekeeper checks fail closed", () => {
+  assert.equal(
+    parseAllowedUrl("https://persistent.oaistatic.com/codex-app-prod/ChatGPT.dmg", ["persistent.oaistatic.com"]).hostname,
+    "persistent.oaistatic.com"
+  );
+  assert.throws(() => parseAllowedUrl("http://persistent.oaistatic.com/ChatGPT.dmg", ["persistent.oaistatic.com"]), /verified HTTPS source/);
+  assert.throws(() => safeFileName("../ChatGPT.dmg"), /filename is invalid/);
+  assert.throws(
+    () => verifyMacDiskImage("/tmp/ChatGPT.dmg", () => ({ status: 1 })),
+    /could not verify/
+  );
+  let invocation;
+  verifyMacDiskImage("/tmp/ChatGPT.dmg", (command, args) => {
+    invocation = { command, args };
+    return { status: 0 };
+  });
+  assert.equal(invocation.command, "/usr/sbin/spctl");
+  assert.equal(invocation.args.at(-1), "/tmp/ChatGPT.dmg");
 });

@@ -149,8 +149,9 @@ macOS 開發者亦可喺 Finder double-click `menu`，使用 GUI 選擇 Run、Bu
 2. 選 profile，按 `Start tunnel`。
 3. 從 `Verified` 選 Codex Desktop、Codex CLI 或 Claude Desktop，或者按 `Select application…` 加入 custom app。
 4. Desktop app 按 `Launch <app>`；Codex CLI 按 `Open Codex CLI`，再選擇 project folder。之後可再 launch 其他 app 或 CLI session，共用同一 VPN profile。
-5. 如要轉 profile，直接用頂部 selector；live 時會先確認，然後短暫重啟 shared tunnel。
-6. 完成後按 `Stop shared tunnel`。
+5. macOS Codex 內置 updater 唔會沿用 Chromium per-app proxy。選中 Codex 並保持 tunnel live 時，可按 `Download via tunnel`；TunnelDeck 會經 HTTP proxy 下載 OpenAI 官方 DMG，以 Gatekeeper 驗證後先打開，唔會靜默覆蓋 app。
+6. 如要轉 profile，直接用頂部 selector；live 時會先確認，然後短暫重啟 shared tunnel。
+7. 完成後按 `Stop shared tunnel`。
 
 TunnelDeck 唔附帶任何預設地區、VPN config 或 private key。Profile 只會 copy 到 Electron 嘅 per-user data directory：
 
@@ -167,6 +168,7 @@ vpn-profiles.json         # Profile labels and local paths
 custom-apps.json          # User-selected applications
 runtime/log/wireproxy.log
 runtime/run/              # PID, state and generated proxy config
+runtime/downloads/        # Verified routed installers
 ```
 
 Local proxies：

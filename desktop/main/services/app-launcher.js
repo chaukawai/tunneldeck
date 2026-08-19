@@ -5,7 +5,7 @@ const { spawn, spawnSync } = require("node:child_process");
 
 const desktopCandidates = {
   darwin: {
-    codex: ["/Applications/Codex.app"],
+    codex: ["/Applications/Codex.app", "/Applications/ChatGPT.app"],
     claude: ["/Applications/Claude.app"]
   },
   win32: {
@@ -22,6 +22,24 @@ const desktopCandidates = {
       path.join(process.env.ProgramFiles || "", "Claude", "Claude.exe"),
       path.join(process.env["ProgramFiles(x86)"] || "", "Claude", "Claude.exe")
     ]
+  }
+};
+
+const routedInstallers = {
+  darwin: {
+    "registered:codex": {
+      platform: "darwin",
+      url: "https://persistent.oaistatic.com/codex-app-prod/ChatGPT.dmg",
+      fileName: "ChatGPT.dmg",
+      allowedHosts: ["persistent.oaistatic.com"],
+      contentTypes: ["application/x-apple-diskimage", "application/octet-stream"],
+      presentation: {
+        title: "Codex updater uses the usual network",
+        message: "Download the official macOS installer through the live tunnel instead.",
+        unavailableMessage: "Start a healthy tunnel to download the official macOS installer.",
+        actionLabel: "Download via tunnel"
+      }
+    }
   }
 };
 
@@ -230,6 +248,13 @@ function detectCodexCli(options = {}) {
   return codexCliCandidates(options).find(existingFile) || null;
 }
 
+function routedInstallerFor(appDescriptor, { platform = process.platform } = {}) {
+  if (!appDescriptor || appDescriptor.kind !== "registered" || appDescriptor.launchMode !== "desktop") {
+    return null;
+  }
+  return routedInstallers[platform]?.[appDescriptor.id] || null;
+}
+
 function registeredApps(options = {}) {
   const platform = options.platform || process.platform;
   const platformCandidates = desktopCandidates[platform] || {};
@@ -237,14 +262,17 @@ function registeredApps(options = {}) {
   for (const id of Object.keys(platformCandidates)) {
     const paths = desktopAppCandidates(id, { ...options, platform });
     const installedPath = paths.find((candidate) => candidate && fs.existsSync(candidate)) || null;
-    apps.push({
+    const appDescriptor = {
       id: `registered:${id}`,
       displayName: id[0].toUpperCase() + id.slice(1),
       kind: "registered",
       launchMode: "desktop",
       path: installedPath,
       compatibilityLabel: "Verified route"
-    });
+    };
+    const routedInstaller = routedInstallerFor(appDescriptor, { platform });
+    if (routedInstaller) appDescriptor.routedInstaller = { ...routedInstaller.presentation };
+    apps.push(appDescriptor);
     if (id === "codex") {
       apps.push({
         id: "registered:codex-cli",
@@ -434,6 +462,7 @@ module.exports = {
   stageWindowsStoreExecutable,
   windowsConsoleLaunchSpec,
   registeredApps,
+  routedInstallerFor,
   launch,
   isRunning,
   quit

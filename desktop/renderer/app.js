@@ -28,6 +28,10 @@ const elements = {
   updateTitle: document.querySelector("#update-title"),
   updateMessage: document.querySelector("#update-message"),
   downloadUpdate: document.querySelector("#download-update"),
+  appUpdateBanner: document.querySelector("#app-update-banner"),
+  appUpdateTitle: document.querySelector("#app-update-title"),
+  appUpdateMessage: document.querySelector("#app-update-message"),
+  downloadAppUpdate: document.querySelector("#download-app-update"),
   activity: document.querySelector(".activity"),
   activityTitle: document.querySelector("#activity-title"),
   activityMessage: document.querySelector("#activity-message"),
@@ -214,6 +218,20 @@ function render(next) {
     elements.updateMessage.textContent = update.notes || "A newer TunnelDeck installer is ready to download.";
     elements.downloadUpdate.disabled = busy;
   }
+  const routedInstaller = selectedApp?.routedInstaller;
+  elements.appUpdateBanner.hidden = !routedInstaller;
+  if (routedInstaller) {
+    elements.appUpdateTitle.textContent = routedInstaller.title;
+    elements.appUpdateMessage.textContent = live
+      ? routedInstaller.message
+      : routedInstaller.unavailableMessage;
+    elements.downloadAppUpdate.textContent = routedInstaller.actionLabel;
+    elements.downloadAppUpdate.disabled = busy || !live;
+    elements.downloadAppUpdate.setAttribute(
+      "aria-label",
+      `${routedInstaller.actionLabel} for ${selectedApp.displayName}`
+    );
+  }
   if (!busy) {
     applyDefaultActivity(profile, live, degraded, cliSelected);
   }
@@ -274,6 +292,10 @@ elements.openLogs.addEventListener("click", () => perform("Opening logs…", asy
 }));
 elements.checkUpdates.addEventListener("click", () => perform("Checking for updates…", window.tunnelDeck.checkForUpdates));
 elements.downloadUpdate.addEventListener("click", () => perform("Opening update download…", window.tunnelDeck.openUpdateDownload));
+elements.downloadAppUpdate.addEventListener("click", () => perform(
+  `Downloading ${state?.selectedApp?.displayName || "app"} installer through the tunnel…`,
+  window.tunnelDeck.downloadRoutedInstaller
+));
 
 perform("Reading route state…", window.tunnelDeck.getState);
 setInterval(async () => {

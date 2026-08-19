@@ -1,10 +1,11 @@
 const path = require("node:path");
 const fs = require("node:fs");
-const { app, BrowserWindow, dialog, ipcMain, shell } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, session, shell } = require("electron");
 const { ConfigStore } = require("./services/config-store");
 const { AppStore } = require("./services/app-store");
 const { TunnelManager } = require("./services/tunnel-manager");
-const { registeredApps, launch, isRunning, quit } = require("./services/app-launcher");
+const { registeredApps, routedInstallerFor, launch, isRunning, quit } = require("./services/app-launcher");
+const { RoutedInstallerService } = require("./services/routed-installer-service");
 const { UpdateService } = require("./services/update-service");
 
 const projectRoot = path.resolve(__dirname, "..", "..");
@@ -17,6 +18,7 @@ let configStore;
 let appStore;
 let tunnelManager;
 let updateService;
+let routedInstallerService;
 let selectedApp = null;
 let selectedProfileId = null;
 
@@ -54,6 +56,11 @@ function createWindow() {
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", (event) => event.preventDefault());
   if (!app.isPackaged && process.env.TUNNELDECK_CAPTURE_PATH) {
+    const captureWidth = Number.parseInt(process.env.TUNNELDECK_CAPTURE_WIDTH || "", 10);
+    const captureHeight = Number.parseInt(process.env.TUNNELDECK_CAPTURE_HEIGHT || "", 10);
+    if (Number.isFinite(captureWidth) && Number.isFinite(captureHeight)) {
+      window.setSize(Math.max(900, captureWidth), Math.max(620, captureHeight));
+    }
     window.webContents.once("did-finish-load", async () => {
       await new Promise((resolve) => setTimeout(resolve, 500));
       const image = await window.capturePage();
@@ -115,6 +122,20 @@ app.whenReady().then(() => {
     currentVersion: app.getVersion(),
     manifestUrl: updateManifestUrl(),
     platform: process.platform
+  });
+  const installerSession = session.fromPartition("tunneldeck-routed-installer", { cache: false });
+  routedInstallerService = new RoutedInstallerService({
+    downloadDirectory: path.join(app.getPath("userData"), "runtime", "downloads"),
+    platform: process.platform,
+    fetchImpl: async (url, options) => {
+      await installerSession.setProxy({
+        mode: "fixed_servers",
+        proxyRules: "http://127.0.0.1:25345",
+        proxyBypassRules: "<-loopback>"
+      });
+      await installerSession.closeAllConnections();
+      return installerSession.fetch(url, options);
+    }
   });
   createWindow();
   setTimeout(() => updateService.check().catch(() => {}), 1_500);
@@ -259,6 +280,34 @@ ipcMain.handle("app:launch", async () => {
   }
   await launch(selectedApp);
   return { ...(await getState()), notice: `${selectedApp.displayName} launched through the shared route.` };
+});
+
+ipcMain.handle("app:download-routed-installer", async () => {
+  if (!selectedApp) throw new Error("Select an application first.");
+  const installer = routedInstallerFor(selectedApp);
+  if (!installer) {
+    throw new Error(`No routed installer is available for ${selectedApp.displayName} on this platform.`);
+  }
+  const tunnel = await tunnelManager.status();
+  if (!tunnel.healthy) throw new Error("Start a healthy tunnel before downloading the installer.");
+  const profile = configStore.load().find((item) => item.id === tunnel.profileId);
+  const confirmation = await dialog.showMessageBox(window, {
+    type: "info",
+    buttons: ["Cancel", "Download installer"],
+    defaultId: 1,
+    cancelId: 0,
+    title: `Download ${selectedApp.displayName} through the tunnel`,
+    message: `Download the official ${selectedApp.displayName} installer through ${profile?.label || "the live tunnel"}?`,
+    detail: "TunnelDeck will verify the downloaded disk image with macOS Gatekeeper before opening it. The application will not be closed automatically."
+  });
+  if (confirmation.response === 0) return getState();
+  const result = await routedInstallerService.download(installer);
+  const openError = await shell.openPath(result.filePath);
+  if (openError) throw new Error(`The verified installer was downloaded, but macOS could not open it: ${openError}`);
+  return {
+    ...(await getState()),
+    notice: `${selectedApp.displayName} installer verified and opened. Quit the app before replacing it.`
+  };
 });
 
 ipcMain.handle("runtime:open-logs", async () => {
