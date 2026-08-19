@@ -7,7 +7,7 @@ TunnelDeck 係一個 macOS／Windows per-app private routing desktop app。佢�
 | Item | Current snapshot |
 |---|---|
 | App version | `0.2.0` |
-| Snapshot date | `2026-08-13` |
+| Snapshot date | `2026-08-19` |
 | Shared UI | Electron，macOS／Windows 共用 codebase |
 | macOS package | Universal Apple Silicon + Intel，macOS 13+ |
 | Windows package | x64 per-user installer，Windows 10/11 |
@@ -25,6 +25,8 @@ TunnelDeck 係一個 macOS／Windows per-app private routing desktop app。佢�
 - Import 錯誤格式會拒絕；live tunnel 期間 import 只會新增 profile，唔會自動轉線
 - Delete menu 可刪除任何 inactive profile；使用中 profile 會顯示保護提示
 - App 已開啟時，TunnelDeck 會先提示重啟，因為 proxy flags 只會喺 process 啟動時套用
+- macOS Codex built-in updater mode：以限時 PAC 將 OpenAI domains 經 live tunnel，保留 Codex 原生檢查、下載同安裝流程
+- Updater mode 會保存原有 macOS Automatic Proxy 設定，並於 30 分鐘後、手動停止、停止 tunnel 或退出 TunnelDeck 前還原
 - Localhost bypass：`localhost`、`127.0.0.1`、`::1`
 
 `ui/macos/`、`core/`、`apps/` 同原有 Bash CLI 暫時保留作 legacy macOS fallback；新功能應優先放入 shared desktop services。
@@ -149,15 +151,30 @@ macOS 開發者亦可喺 Finder double-click `menu`，使用 GUI 選擇 Run、Bu
 2. 選 profile，按 `Start tunnel`。
 3. 從 `Verified` 選 Codex Desktop、Codex CLI 或 Claude Desktop，或者按 `Select application…` 加入 custom app。
 4. Desktop app 按 `Launch <app>`；Codex CLI 按 `Open Codex CLI`，再選擇 project folder。之後可再 launch 其他 app 或 CLI session，共用同一 VPN profile。
-5. macOS Codex 內置 updater 唔會沿用 Chromium per-app proxy。選中 Codex 並保持 tunnel live 時，可按 `Download via tunnel`；TunnelDeck 會經 HTTP proxy 下載 OpenAI 官方 DMG，以 Gatekeeper 驗證後先打開，唔會靜默覆蓋 app。
-6. 如要轉 profile，直接用頂部 selector；live 時會先確認，然後短暫重啟 shared tunnel。
-7. 完成後按 `Stop shared tunnel`。
+5. macOS Codex 內置 updater 唔會沿用 Chromium per-app proxy。選中 Codex 並保持 tunnel live，按 `Enable updater mode`，確認提示後批准 macOS administrator request。
+6. TunnelDeck 會打開／帶到 Codex；喺 Codex 選單按 `Check for Updates`，繼續使用原生 updater 完成檢查、下載同安裝。
+7. 更新完成後返 TunnelDeck 按 `Restore network`。如未手動還原，TunnelDeck 會於 30 分鐘後、停止 shared tunnel 或正常退出前嘗試還原。
+8. 如要轉 profile，直接用頂部 selector；live 時會先確認，然後短暫重啟 shared tunnel。
+9. 完成後按 `Stop shared tunnel`。
+
+### macOS built-in updater mode
+
+呢個模式係一個有時限、可復原嘅 macOS Automatic Proxy 設定，唔會修改 Codex app bundle 或取代 Sparkle updater：
+
+- PAC 由 `127.0.0.1:25346` 提供；匹配 `chatgpt.com`、`openai.com` 同 `oaistatic.com` 嘅 requests 會送到 TunnelDeck HTTP proxy `127.0.0.1:25345`
+- 其他 domains 由 PAC 回傳 `DIRECT`，維持原有網絡路線
+- 因為 macOS Automatic Proxy 屬於 active network service 設定，啟用及還原都可能要求 administrator approval；模式期間其他 OpenAI apps 或 browser tabs 亦可能使用 tunnel
+- 啟用前，TunnelDeck 會記錄原本 PAC URL 同 enabled state；啟用失敗會 rollback
+- 正常退出 TunnelDeck 或停止 shared tunnel 前會先還原；如果 app 被強制終止，重新打開 TunnelDeck 會重新提供 PAC recovery service，並顯示 `Restore network`
+- 原有 snapshot 只會寫入 per-user runtime directory，權限係 `0600`；成功還原後會刪除
+
+請保持 TunnelDeck 同 shared tunnel 運行，直至 Codex 完成下載。如果 macOS 拒絕還原，TunnelDeck 會保持開啟並顯示 recovery instruction，避免留下指向已停止 local PAC server 嘅設定。
 
 TunnelDeck 唔附帶任何預設地區、VPN config 或 private key。Profile 只會 copy 到 Electron 嘅 per-user data directory：
 
 ```text
-macOS:  ~/Library/Application Support/TunnelDeck/
-Windows: %APPDATA%\TunnelDeck\
+macOS:  ~/Library/Application Support/tunneldeck/
+Windows: %APPDATA%\tunneldeck\
 ```
 
 主要資料：
@@ -169,16 +186,20 @@ custom-apps.json          # User-selected applications
 runtime/log/wireproxy.log
 runtime/run/              # PID, state and generated proxy config
 runtime/downloads/        # Verified routed installers
+runtime/updater-proxy.json  # Temporary macOS PAC snapshot; removed after restore
 ```
 
 Local proxies：
 
 - SOCKS5：`127.0.0.1:25344`
 - HTTP：`127.0.0.1:25345`
+- PAC control：`127.0.0.1:25346`（只喺 macOS updater mode／recovery 期間）
 
 ## Compatibility boundary
 
 TunnelDeck 目前係 application proxy launcher，唔係 Windows Filtering Platform／macOS Network Extension system VPN。Registered integrations 已針對 app launch flags 驗證；Custom apps 只有喺本身支援 Chromium proxy flags、`HTTP_PROXY`／`HTTPS_PROXY`／`ALL_PROXY` 或等效設定時先會經 tunnel，所以 UI 會清楚標示 `Compatibility not verified`。
+
+macOS built-in updater mode 係例外：Sparkle 使用系統 networking，唔會讀取 Chromium flags，所以 TunnelDeck 需要暫時修改 active network service 嘅 Automatic Proxy 設定。PAC 只匹配指定 OpenAI domains，但呢個限制係 domain-based，唔係 process-based；真正只攔截單一 process 需要已簽署並取得 entitlement 嘅 macOS Network Extension。
 
 已經運行緊嘅 app 必須重啟先可以收到新 proxy flags。TunnelDeck 會先顯示 confirmation，唔會無提示強制重開。
 
