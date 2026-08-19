@@ -6,6 +6,7 @@ const { Readable } = require("node:stream");
 const test = require("node:test");
 const { ConfigStore } = require("../main/services/config-store");
 const { AppStore } = require("../main/services/app-store");
+const { TunnelManager } = require("../main/services/tunnel-manager");
 const {
   detectCodexCli,
   launch,
@@ -68,6 +69,73 @@ test("ConfigStore rejects wrong extensions and incomplete configs", (t) => {
 
   assert.throws(() => store.import(wrongExtension), /WireGuard \.conf/);
   assert.throws(() => store.import(incomplete), /not a complete WireGuard config/);
+});
+
+test("TunnelManager safely adopts a verified healthy legacy TunnelDeck route", async (t) => {
+  const root = temporaryDirectory(t);
+  const userDataPath = path.join(root, "User Data");
+  const profileRoot = path.join(userDataPath, "vpn-configs");
+  const legacyRunRoot = path.join(root, "legacy project", "runtime", "run");
+  const legacyBinary = path.join(root, "legacy project", "bin", "wireproxy");
+  const legacyConfig = path.join(legacyRunRoot, "proxy.runtime.conf");
+  const profileId = "verified-profile";
+  const profilePath = path.join(profileRoot, `${profileId}.conf`);
+  const pid = 4123;
+  fs.mkdirSync(profileRoot, { recursive: true });
+  fs.mkdirSync(legacyRunRoot, { recursive: true });
+  fs.mkdirSync(path.dirname(legacyBinary), { recursive: true });
+  fs.writeFileSync(profilePath, validConfig);
+  fs.writeFileSync(legacyBinary, "wireproxy");
+  fs.chmodSync(legacyBinary, 0o700);
+  fs.writeFileSync(path.join(legacyRunRoot, "wireproxy.pid"), String(pid));
+  fs.writeFileSync(path.join(legacyRunRoot, "wireproxy.state"), `wg_conf=${profilePath}\nregion=${profileId}\n`);
+  fs.writeFileSync(legacyConfig, `WGConfig = ${profilePath}\n\n[Socks5]\nBindAddress = 127.0.0.1:25344\n\n[http]\nBindAddress = 127.0.0.1:25345\n`);
+
+  const manager = new TunnelManager({
+    userDataPath,
+    resourcesPath: path.join(root, "resources"),
+    isPackaged: false,
+    projectRoot: root,
+    platform: "darwin",
+    processRunning: (candidate) => candidate === pid,
+    portReady: () => true,
+    listenerPid: () => pid,
+    processCommand: () => `${legacyBinary} -c ${legacyConfig}`
+  });
+
+  const status = await manager.status();
+  assert.equal(status.running, true);
+  assert.equal(status.healthy, true);
+  assert.equal(status.legacy, true);
+  assert.equal(status.pid, pid);
+  assert.equal(status.profileId, profileId);
+  assert.deepEqual(await manager.start({ id: profileId, configPath: profilePath }), status);
+  await assert.rejects(
+    manager.start({ id: "another-profile", configPath: profilePath }),
+    /already running/
+  );
+  await assert.rejects(manager.stop(), /started by TunnelDeck 0\.1/);
+});
+
+test("TunnelManager does not adopt an unverified process holding the proxy ports", async (t) => {
+  const root = temporaryDirectory(t);
+  const pid = 5123;
+  const manager = new TunnelManager({
+    userDataPath: path.join(root, "User Data"),
+    resourcesPath: path.join(root, "resources"),
+    isPackaged: false,
+    projectRoot: root,
+    platform: "darwin",
+    processRunning: (candidate) => candidate === pid,
+    portReady: () => true,
+    listenerPid: () => pid,
+    processCommand: () => "/usr/bin/python3 -m http.server 25345"
+  });
+
+  const status = await manager.status();
+  assert.equal(status.running, false);
+  assert.equal(status.healthy, false);
+  assert.equal(status.legacy, false);
 });
 
 test("AppStore persists one entry per custom application", (t) => {

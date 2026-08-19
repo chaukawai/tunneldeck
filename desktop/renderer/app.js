@@ -60,7 +60,7 @@ function setActivity(title, message, error = false, pinMs = 0) {
   }
 }
 
-function applyDefaultActivity(profile, live, degraded, cliSelected) {
+function applyDefaultActivity(profile, live, degraded, cliSelected, legacy) {
   if (pinnedActivity) {
     if (Date.now() < pinnedActivity.until) {
       elements.activity.classList.toggle("error", pinnedActivity.error);
@@ -71,6 +71,7 @@ function applyDefaultActivity(profile, live, degraded, cliSelected) {
     pinnedActivity = null;
   }
   if (degraded) setActivity("Route degraded", "Wireproxy is running, but one or both local proxy ports are unavailable.", true);
+  else if (live && legacy) setActivity("Legacy route adopted", "TunnelDeck 0.2 is safely reusing the healthy route started by TunnelDeck 0.1.");
   else if (live && cliSelected) setActivity("Route live", "Codex CLI was detected. Open it in a project folder when ready.");
   else if (live) setActivity("Route live", `${profile?.label || "Selected"} tunnel is ready for applications.`);
   else if (profile) setActivity("Route ready", "Start the tunnel when you are ready.");
@@ -84,6 +85,7 @@ function render(next) {
   const cliSelected = selectedApp?.launchMode === "cli";
   const live = state.tunnel.healthy;
   const degraded = state.tunnel.degraded;
+  const legacy = state.tunnel.legacy;
   const update = state.update;
   document.body.dataset.platform = state.platform;
   document.title = state.runtimeMode === "project" ? "TunnelDeck — Project" : "TunnelDeck";
@@ -112,6 +114,10 @@ function render(next) {
   }
   elements.profileName.textContent = profile?.label || "No profile";
   elements.profileEyebrow.textContent = profile ? profile.label : "VPN profile";
+  elements.profileSelect.disabled = busy || legacy;
+  elements.profileSelect.setAttribute("aria-label", legacy
+    ? "VPN profile, locked while a legacy TunnelDeck route is active"
+    : "VPN profile");
   elements.deleteProfile.disabled = !state.profiles.length;
   elements.profileDeleteMenu.replaceChildren();
   for (const item of state.profiles) {
@@ -194,8 +200,12 @@ function render(next) {
   elements.statusBadge.className = `status-badge ${live ? "live" : degraded ? "degraded" : ""}`;
   elements.statusBadge.innerHTML = `<span></span>${live ? "TUNNEL LIVE" : degraded ? "TUNNEL DEGRADED" : "TUNNEL IDLE"}`;
   elements.tunnelState.textContent = live ? "Private route live" : degraded ? "Proxy unavailable" : "Tunnel offline";
-  elements.tunnelAction.querySelector("b").textContent = state.tunnel.running ? "Stop shared tunnel" : "Start tunnel";
-  elements.tunnelAction.querySelector("span").textContent = state.tunnel.running ? "Disconnect routed applications" : profile ? `Connect through ${profile.label}` : "Import a VPN profile first";
+  elements.tunnelAction.querySelector("b").textContent = legacy
+    ? "Legacy tunnel active"
+    : state.tunnel.running ? "Stop shared tunnel" : "Start tunnel";
+  elements.tunnelAction.querySelector("span").textContent = legacy
+    ? "Healthy TunnelDeck 0.1 route adopted"
+    : state.tunnel.running ? "Disconnect routed applications" : profile ? `Connect through ${profile.label}` : "Import a VPN profile first";
   elements.profileAction.querySelector("b").textContent = profile ? "VPN profile ready" : "Import VPN config";
   elements.profileAction.querySelector("span").textContent = profile ? `${profile.label} is available` : "Choose a WireGuard .conf file";
   elements.launchAction.querySelector("b").textContent = cliSelected
@@ -205,7 +215,7 @@ function render(next) {
     ? "Choose a project folder"
     : "Add to the shared route";
   elements.launchAction.disabled = busy || !live || !selectedApp?.path;
-  elements.tunnelAction.disabled = busy || (!state.tunnel.running && !profile);
+  elements.tunnelAction.disabled = busy || legacy || (!state.tunnel.running && !profile);
   elements.profileAction.disabled = busy;
   elements.refreshAction.disabled = busy;
   elements.checkUpdates.disabled = busy || !update.configured || update.checking;
@@ -233,7 +243,7 @@ function render(next) {
     );
   }
   if (!busy) {
-    applyDefaultActivity(profile, live, degraded, cliSelected);
+    applyDefaultActivity(profile, live, degraded, cliSelected, legacy);
   }
 }
 

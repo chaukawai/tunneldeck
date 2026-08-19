@@ -86,6 +86,10 @@ async function getState() {
   if (!profiles.some((profile) => profile.id === selectedProfileId)) {
     selectedProfileId = profiles[0]?.id || null;
   }
+  const tunnel = await tunnelManager.status();
+  if (tunnel.running && profiles.some((profile) => profile.id === tunnel.profileId)) {
+    selectedProfileId = tunnel.profileId;
+  }
   const apps = registeredApps();
   const customApps = appStore.load();
   const allApps = [...apps, ...customApps];
@@ -103,7 +107,7 @@ async function getState() {
     registeredApps: apps,
     customApps,
     selectedApp,
-    tunnel: await tunnelManager.status(),
+    tunnel,
     update: updateService.status()
   };
 }
