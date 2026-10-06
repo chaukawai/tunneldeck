@@ -1,18 +1,18 @@
 # TunnelDeck
 
-TunnelDeck 係一個 macOS／Windows per-app private routing desktop app。佢會建立一條 WireGuard-compatible local proxy tunnel，再只將由 TunnelDeck 啟動、而且支援 proxy settings 嘅 applications 放入該路線；其他程式維持原有網絡。
+TunnelDeck 係一個 macOS／Windows private routing desktop app。App only 會建立一條 WireGuard-compatible local proxy tunnel，將由 TunnelDeck 啟動、而且支援 proxy settings 嘅 applications 放入該路線；其他程式維持原有網絡。Windows Whole device 則透過官方 WireGuard 將全機 internet traffic 放入 VPN。
 
 ## Current version
 
 | Item | Current snapshot |
 |---|---|
-| App version | `0.2.0` |
+| App version | `0.3.1` |
 | Snapshot date | `2026-08-19` |
 | Shared UI | Electron，macOS／Windows 共用 codebase |
 | macOS package | Universal Apple Silicon + Intel，macOS 13+ |
 | Windows package | x64 per-user installer，Windows 10/11 |
 | Verified apps | Codex Desktop、Codex CLI、Claude Desktop |
-| VPN protocol | Standard WireGuard `.conf` via bundled `wireproxy` |
+| VPN protocol | Standard WireGuard `.conf`; bundled `wireproxy` for App only, official Windows WireGuard for Whole device |
 
 今次 cross-platform revamp 包括：
 
@@ -21,6 +21,7 @@ TunnelDeck 係一個 macOS／Windows per-app private routing desktop app。佢�
 - Registered apps 同保存於本機嘅 Custom apps
 - Codex CLI auto detection；開啟時只需選 project folder，毋須手動選 executable
 - 多個 apps 共用單一 live VPN profile
+- Windows 可用 App only／Whole device 按鈕切換 routing scope；Whole device 使用官方 WireGuard tunnel service，支援 TCP、UDP 同 app updates
 - Live profile switch confirmation、loading、health state 同 error recovery
 - Import 錯誤格式會拒絕；live tunnel 期間 import 只會新增 profile，唔會自動轉線
 - Delete menu 可刪除任何 inactive profile；使用中 profile 會顯示保護提示
@@ -65,17 +66,18 @@ runtime/
 
 ### Windows
 
-1. 下載 `TunnelDeck Setup 0.2.0.exe`。
+1. 下載 `TunnelDeck Setup 0.3.1.exe`。
 2. Double-click installer；預設係 current-user install，通常唔需要 administrator password。
 3. 從 Desktop shortcut 或 Start Menu 打開 TunnelDeck。
 4. Import 自己 VPN provider 匯出嘅 WireGuard `.conf`。
-5. Start tunnel，然後喺 Registered 或 Custom 選擇並 launch application；Codex CLI 會自動偵測。
+5. 預設係 App only：Start tunnel，然後喺 Registered 或 Custom 選擇並 launch application；Codex CLI 會自動偵測。
+6. 要全機 VPN：如果未安裝 WireGuard，按 `Install WireGuard`；TunnelDeck 會自動下載、驗證同安裝官方 WireGuard，只需要批准 Windows 管理員提示。裝完後選 Whole device 同 Start whole-device VPN。
 
 Installer 已包含 Windows x64 Electron runtime 同 `wireproxy.exe`。TunnelDeck 會自動偵測 Microsoft Store 版 Codex，並直接啟動佢嘅 FullTrust executable，將 private-route proxy flags 同 process environment 傳入 Codex GUI 及其 app-server。其他非標準位置安裝嘅 application 可用 `Select application…` 選擇實際 `.exe`；佢會標示 `Compatibility not verified`。
 
 ### macOS
 
-1. 下載並打開 `TunnelDeck-0.2.0-universal.dmg`。
+1. 下載並打開 `TunnelDeck-0.3.1-universal.dmg`。
 2. 將 TunnelDeck 拖入 Applications。
 3. 打開 TunnelDeck，import WireGuard `.conf`，然後 start tunnel 同 launch application。
 
@@ -119,8 +121,8 @@ npm run desktop:dev
 輸出位置：
 
 ```text
-dist/desktop/TunnelDeck-0.2.0-universal.dmg
-dist/desktop/TunnelDeck-0.2.0-universal.zip
+dist/desktop/TunnelDeck-0.3.1-universal.dmg
+dist/desktop/TunnelDeck-0.3.1-universal.zip
 ```
 
 ### Build Windows installer
@@ -138,7 +140,7 @@ macOS developer亦可用：
 輸出位置：
 
 ```text
-dist/desktop/TunnelDeck Setup 0.2.0.exe
+dist/desktop/TunnelDeck Setup 0.3.1.exe
 ```
 
 正式 Windows release 建議喺 Windows x64 或 Windows CI runner build 同 sign。`npm run desktop:build:all`／`./tunnelctl build-desktop-all` 會嘗試一次建立兩個平台 packages。
@@ -156,6 +158,14 @@ macOS 開發者亦可喺 Finder double-click `menu`，使用 GUI 選擇 Run、Bu
 7. 更新完成後返 TunnelDeck 按 `Restore network`。如未手動還原，TunnelDeck 會於 30 分鐘後、停止 shared tunnel 或正常退出前嘗試還原。
 8. 如要轉 profile，直接用頂部 selector；live 時會先確認，然後短暫重啟 shared tunnel。
 9. 完成後按 `Stop shared tunnel`。
+
+### Windows routing scope
+
+App only 使用內置 wireproxy，只向由 TunnelDeck 啟動嘅 apps 傳入 proxy flags／environment。未裝 WireGuard 時，可按 `Install WireGuard` 自動安裝官方版本；TunnelDeck 會根據 Windows 原生架構選擇官方 `1.1.1` MSI，只從 `download.wireguard.com` 下載，核對有效嘅 WireGuard LLC Authenticode 簽署後，要求管理員批准並用靜默安裝。安裝唔會自動重啟 Windows、啟動 VPN 或改變現有 route；如 MSI 要求重啟，UI 會提示。已安裝時會驗證並跳過下載。Whole device 使用已安裝、簽署有效嘅官方 WireGuard for Windows，建立 TunnelDeck 專用系統 tunnel service，唔需要 app 支援 proxy，更新流量亦會經 VPN。macOS 暫時只提供 App only 同原有 built-in updater mode。
+
+Whole device 要求單一 peer、DNS server IPs 同標準 WireGuard config，拒絕 command hooks。TunnelDeck 只喺 runtime copy 將 AllowedIPs 設成 `0.0.0.0/0, ::/0`；原本匯入嘅 config 保持不變。WireGuard 嘅全域路由會啟用防洩漏 firewall；VPN provider 唔支援 IPv6 時，IPv6 唔會退回直連。Whole device 並唔會同 wireproxy 同時連線。
+
+Idle 時切換 scope 只會保存選擇；live 時切換會先確認並短暫重連。已由 TunnelDeck 啟動嘅 apps／CLI 要重新開啟，先可以套用新 mode。切換失敗會嘗試還原舊路線；停止全機 VPN 或退出 TunnelDeck 時，會要求管理員批准移除專用 tunnel service，恢復原有 Windows 路由／DNS。若移除失敗，程式會保持開啟供你重試；crash 後會保留 runtime state 供下次啟動恢復。
 
 ### macOS built-in updater mode
 
@@ -183,6 +193,8 @@ Windows: %APPDATA%\tunneldeck\
 vpn-configs/              # Imported .conf files
 vpn-profiles.json         # Profile labels and local paths
 custom-apps.json          # User-selected applications
+routing-settings.json     # App only / Whole device preference
+runtime/whole-device/     # Windows tunnel config and recovery state
 runtime/log/wireproxy.log
 runtime/run/              # PID, state and generated proxy config
 runtime/downloads/        # Verified routed installers
@@ -197,13 +209,13 @@ Local proxies：
 
 ## Compatibility boundary
 
-TunnelDeck 目前係 application proxy launcher，唔係 Windows Filtering Platform／macOS Network Extension system VPN。Registered integrations 已針對 app launch flags 驗證；Custom apps 只有喺本身支援 Chromium proxy flags、`HTTP_PROXY`／`HTTPS_PROXY`／`ALL_PROXY` 或等效設定時先會經 tunnel，所以 UI 會清楚標示 `Compatibility not verified`。
+App only 係 application proxy launcher；Windows Whole device 透過官方 WireGuard tunnel service 提供系統 VPN。Registered integrations 已針對 app launch flags 驗證；Custom apps 只有喺本身支援 Chromium proxy flags、`HTTP_PROXY`／`HTTPS_PROXY`／`ALL_PROXY` 或等效設定時先會經 tunnel，所以 UI 會清楚標示 `Compatibility not verified`。
 
 macOS built-in updater mode 係例外：Sparkle 使用系統 networking，唔會讀取 Chromium flags，所以 TunnelDeck 需要暫時修改 active network service 嘅 Automatic Proxy 設定。PAC 只匹配指定 OpenAI domains，但呢個限制係 domain-based，唔係 process-based；真正只攔截單一 process 需要已簽署並取得 entitlement 嘅 macOS Network Extension。
 
 已經運行緊嘅 app 必須重啟先可以收到新 proxy flags。TunnelDeck 會先顯示 confirmation，唔會無提示強制重開。
 
-Codex CLI 會從 `PATH`、常見 npm／Homebrew／standalone installer 路徑，以及已安裝 ChatGPT／Codex app resources 自動偵測。每次 `Open Codex CLI` 都會開一個新 Terminal session，並只向該 process 注入 TunnelDeck proxy environment；已經運行緊嘅 CLI session唔會被改動。特殊安裝位置可用 `TUNNELDECK_CODEX_CLI_PATH` 指定完整 executable path。
+Codex CLI 會從 `PATH`、常見 npm／Homebrew／standalone installer 路徑，以及已安裝 ChatGPT／Codex app resources 自動偵測。每次 `Open Codex CLI` 都會開一個新 Terminal session；App only 會向該 process 注入 TunnelDeck proxy environment，Whole device 則使用系統 VPN；已經運行緊嘅 CLI session唔會被改動。特殊安裝位置可用 `TUNNELDECK_CODEX_CLI_PATH` 指定完整 executable path。
 
 ## Validation
 

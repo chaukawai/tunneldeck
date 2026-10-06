@@ -66,6 +66,18 @@ select { max-width: 190px; min-width: 145px; padding: 0 34px 0 12px; }
 .status-badge.live span { background: var(--mint); box-shadow: 0 0 10px rgba(103,230,208,.7); }
 .status-badge.degraded { color: var(--amber); }
 .status-badge.degraded span { background: var(--amber); }
+.routing-scope { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+.scope-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.scope-controls .eyebrow { margin: 0; color: var(--secondary); }
+.scope-buttons { display: flex; gap: 3px; padding: 3px; border: 1px solid var(--border); border-radius: 10px; }
+.scope-buttons button { min-height: 34px; padding: 0 12px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--secondary); font-size: 11px; cursor: pointer; }
+.scope-buttons button[aria-pressed="true"] { border-color: rgba(69,135,255,.45); background: rgba(69,135,255,.24); color: var(--text); }
+.scope-buttons button:hover { color: var(--text); border-color: var(--border); }
+.scope-buttons button:disabled { opacity: .5; cursor: not-allowed; }
+.routing-scope p { flex: 1 1 230px; margin: 0; color: var(--secondary); font-size: 11px; line-height: 1.5; }
+.routing-scope.unavailable p { color: var(--amber); }
+#install-wireguard { min-height: 34px; padding: 0 12px; border: 1px solid rgba(255,181,107,.38); border-radius: 9px; background: rgba(255,181,107,.12); color: var(--amber); font-size: 11px; cursor: pointer; }
+#install-wireguard[hidden] { display: none; }
 .route-card { display: grid; grid-template-columns: 150px 1fr 170px 1fr 170px; align-items: center; min-height: 188px; padding: 22px 28px; border: 1px solid var(--border); border-radius: 20px; background: var(--surface); }
 .route-node { display: grid; justify-items: center; gap: 7px; text-align: center; min-width: 0; }
 .node-icon { display: grid; place-items: center; width: 54px; height: 54px; border-radius: 50%; background: rgba(255,255,255,.07); font-size: 23px; }
@@ -101,6 +113,7 @@ select { max-width: 190px; min-width: 145px; padding: 0 34px 0 12px; }
 .activity.error > span, .activity.error b { color: var(--amber); }
 .loading { position: fixed; inset: 0; z-index: 20; display: grid; place-content: center; justify-items: center; gap: 14px; background: rgba(5,14,23,.76); backdrop-filter: blur(4px); }
 .loading[hidden] { display: none; }
+.loading strong { max-width: min(560px, calc(100vw - 64px)); text-align: center; font-size: 13px; line-height: 1.5; }
 .spinner { width: 28px; height: 28px; border: 2px solid rgba(255,255,255,.16); border-top-color: var(--mint); border-radius: 50%; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 :focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }

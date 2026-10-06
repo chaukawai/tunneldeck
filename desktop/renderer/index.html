@@ -12,7 +12,7 @@
       <aside class="sidebar">
         <div class="brand">
           <div class="brand-mark" aria-hidden="true">⌘</div>
-          <div><strong>TunnelDeck</strong><span>Per-app routing</span></div>
+          <div><strong>TunnelDeck</strong><span>Private routing</span></div>
         </div>
 
         <section aria-labelledby="verified-heading">
@@ -29,8 +29,8 @@
 
         <div class="telemetry">
           <span id="platform-label">Desktop</span>
-          <span>SOCKS5 · 25344</span>
-          <span>HTTP · 25345</span>
+          <span id="transport-label">SOCKS5 · 25344</span>
+          <span id="http-proxy-label">HTTP · 25345</span>
           <button id="open-logs">Open logs</button>
           <button id="check-updates">Check for updates</button>
         </div>
@@ -52,8 +52,20 @@
           </div>
         </header>
 
+        <section class="routing-scope" aria-labelledby="routing-scope-label">
+          <div class="scope-controls">
+            <span id="routing-scope-label" class="eyebrow">Routing scope</span>
+            <div class="scope-buttons" role="group" aria-label="Routing scope" aria-describedby="routing-scope-message">
+              <button id="mode-app-only" type="button" aria-pressed="true">App only</button>
+              <button id="mode-whole-device" type="button" aria-pressed="false">Whole device</button>
+            </div>
+          </div>
+          <p id="routing-scope-message">Only apps launched here receive proxy settings.</p>
+          <button id="install-wireguard" type="button" aria-label="Download, verify and install official WireGuard for Windows" hidden>Install WireGuard</button>
+        </section>
+
         <section class="route-card" aria-label="Current route">
-          <div class="route-node"><div class="node-icon">▣</div><span>Origin</span><strong id="origin-name">This device</strong><small>Usual network</small></div>
+          <div class="route-node"><div class="node-icon">▣</div><span>Origin</span><strong id="origin-name">This device</strong><small id="origin-network">Usual network</small></div>
           <div class="rail"><i></i></div>
           <div class="route-node accent"><div class="node-icon">◈</div><span id="profile-eyebrow">VPN profile</span><strong id="profile-name">No profile</strong><small id="tunnel-state">Tunnel offline</small></div>
           <div class="rail"><i></i></div>
@@ -91,7 +103,7 @@
         </footer>
       </section>
 
-      <div id="loading" class="loading" hidden>
+      <div id="loading" class="loading" role="status" aria-live="polite" hidden>
         <div class="spinner" aria-hidden="true"></div>
         <strong id="loading-message">Preparing route…</strong>
       </div>

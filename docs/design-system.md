@@ -109,6 +109,9 @@ The route rail is TunnelDeck’s identifying element.
 - Allow deleting inactive profiles while a tunnel is live. Protect only the profile backing the live tunnel and direct the user to stop first.
 - Mark the live profile `In use` with a lock in the delete menu; selecting it must show a dedicated explanatory alert.
 - Changing an idle selection updates readiness state without starting the tunnel.
+- Show `App only` and `Whole device` as a compact routing scope control above the route rail. Pair the selected state with text and `aria-pressed`.
+- Whole device uses the Windows WireGuard adapter and changes the destination to `All applications`. Keep its prerequisites, administrator approval, connection interruption and app restart guidance visible. Unsupported platforms show an explanation, rather than offering a nonfunctional action.
+- Changing an idle scope saves the choice without connecting. Changing a live scope requires confirmation, asynchronous reconnection, accurate health feedback and recovery on failure. Stop the native VPN before restoring App only; do not run both transports concurrently.
 - Keep region selection available while live. Require confirmation, explain the brief interruption, then show loading while the shared tunnel restarts.
 - Preserve the routed-app set across a successful region switch.
 

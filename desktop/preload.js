@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld("tunnelDeck", {
   deleteProfile: (id) => ipcRenderer.invoke("profile:delete", id),
   startTunnel: () => ipcRenderer.invoke("tunnel:start"),
   stopTunnel: () => ipcRenderer.invoke("tunnel:stop"),
+  setRoutingMode: (mode) => ipcRenderer.invoke("routing:set-mode", mode),
+  installWireGuard: () => ipcRenderer.invoke("routing:install-wireguard"),
   selectRegisteredApp: (id) => ipcRenderer.invoke("app:select-registered", id),
   selectCustomApp: () => ipcRenderer.invoke("app:select-custom"),
   selectSavedCustomApp: (id) => ipcRenderer.invoke("app:select-custom-saved", id),

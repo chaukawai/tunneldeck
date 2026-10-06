@@ -364,11 +364,11 @@ async function launchWindowsConsole(executablePath, { workingDirectory, environm
   await spawnDetached(spec.command, spec.args, { ...spec.options, env: environment });
 }
 
-async function launchCodexCli(appDescriptor, { workingDirectory, launcherDirectory, stagingDirectory } = {}) {
+async function launchCodexCli(appDescriptor, { workingDirectory, launcherDirectory, stagingDirectory, routingMode } = {}) {
   if (!workingDirectory || !fs.statSync(workingDirectory).isDirectory()) {
     throw new Error("Choose a valid project folder for Codex CLI.");
   }
-  const environment = proxyEnvironment();
+  const environment = routingMode === "whole-device" ? { ...process.env } : proxyEnvironment();
   let executablePath = appDescriptor.path;
   if (process.platform === "win32" && isWindowsStorePath(executablePath)) {
     executablePath = stageWindowsStoreExecutable(
@@ -383,14 +383,8 @@ async function launchCodexCli(appDescriptor, { workingDirectory, launcherDirecto
     const script = [
       "#!/bin/zsh",
       `rm -f -- ${shellQuote(launcherPath)}`,
-      `export HTTP_PROXY=${shellQuote(environment.HTTP_PROXY)}`,
-      `export HTTPS_PROXY=${shellQuote(environment.HTTPS_PROXY)}`,
-      `export ALL_PROXY=${shellQuote(environment.ALL_PROXY)}`,
-      `export NO_PROXY=${shellQuote(environment.NO_PROXY)}`,
-      `export http_proxy=${shellQuote(environment.http_proxy)}`,
-      `export https_proxy=${shellQuote(environment.https_proxy)}`,
-      `export all_proxy=${shellQuote(environment.all_proxy)}`,
-      `export no_proxy=${shellQuote(environment.no_proxy)}`,
+      ...(routingMode === "whole-device" ? [] : Object.entries(proxyVariables())
+        .map(([key, value]) => `export ${key}=${shellQuote(value)}`)),
       `cd -- ${shellQuote(workingDirectory)} || exit 1`,
       `exec ${shellQuote(executablePath)}`,
       ""
@@ -419,11 +413,11 @@ async function launch(appDescriptor, options = {}) {
     await launchCodexCli(appDescriptor, options);
     return;
   }
-  const proxyArguments = [
+  const proxyArguments = options.routingMode === "whole-device" ? [] : [
     "--proxy-server=socks5://127.0.0.1:25344",
     "--proxy-bypass-list=localhost;127.0.0.1;::1;<local>"
   ];
-  const environment = proxyEnvironment();
+  const environment = options.routingMode === "whole-device" ? { ...process.env } : proxyEnvironment();
 
   let command = appDescriptor.path;
   let args = proxyArguments;

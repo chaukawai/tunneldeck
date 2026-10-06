@@ -95,7 +95,9 @@ class RoutedInstallerService {
     const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
     fs.mkdirSync(this.downloadDirectory, { recursive: true, mode: 0o700 });
     const destinationPath = path.join(this.downloadDirectory, fileName);
-    const temporaryPath = path.join(this.downloadDirectory, `.${fileName}.${randomUUID()}.part`);
+    // Windows' signature provider uses the MSI/EXE extension to select its verifier.
+    const verificationExtension = this.platform === "win32" ? path.extname(fileName) : "";
+    const temporaryPath = path.join(this.downloadDirectory, `.${fileName}.${randomUUID()}.part${verificationExtension}`);
 
     try {
       const response = await this.fetchImpl(requestedUrl.toString(), {

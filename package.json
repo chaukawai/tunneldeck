@@ -1,6 +1,6 @@
 {
   "name": "tunneldeck",
-  "version": "0.2.0",
+  "version": "0.3.1",
   "private": true,
   "description": "Cross-platform per-app private routing desktop control",
   "main": "desktop/main/index.js",
@@ -18,7 +18,7 @@
     "desktop:build:windows": "npm run desktop:prepare-update && node scripts/fetch-wireproxy.mjs --platform=win32 && electron-builder --win nsis --x64",
     "desktop:build:all": "npm run desktop:build:mac && npm run desktop:build:windows",
     "desktop:test": "node --test desktop/test/*.test.js",
-    "desktop:check": "node --check desktop/main/index.js && node --check desktop/main/services/config-store.js && node --check desktop/main/services/app-store.js && node --check desktop/main/services/tunnel-manager.js && node --check desktop/main/services/app-launcher.js && node --check desktop/main/services/routed-installer-service.js && node --check desktop/main/services/updater-proxy-service.js && node --check desktop/main/services/update-service.js && node --check desktop/preload.js && node --check desktop/renderer/app.js && node --check scripts/dev-desktop.mjs && node --check scripts/fetch-wireproxy.mjs && node --check scripts/prepare-update-config.mjs && node --check scripts/set-update-url.mjs"
+    "desktop:check": "node --check desktop/main/index.js && node --check desktop/main/services/config-store.js && node --check desktop/main/services/app-store.js && node --check desktop/main/services/tunnel-manager.js && node --check desktop/main/services/app-launcher.js && node --check desktop/main/services/routed-installer-service.js && node --check desktop/main/services/updater-proxy-service.js && node --check desktop/main/services/update-service.js && node --check desktop/preload.js && node --check desktop/renderer/app.js && node --check scripts/dev-desktop.mjs && node --check scripts/fetch-wireproxy.mjs && node --check scripts/prepare-update-config.mjs && node --check scripts/set-update-url.mjs && node --check desktop/main/services/windows-vpn-adapter.js && node --check desktop/main/services/whole-device-vpn-service.js && node --check desktop/main/services/routing-service.js && node --check desktop/main/services/wireguard-install-service.js"
   },
   "devDependencies": {
     "electron": "^43.4.0",

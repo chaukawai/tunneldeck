@@ -4,6 +4,9 @@ const { app, BrowserWindow, dialog, ipcMain, session, shell } = require("electro
 const { ConfigStore } = require("./services/config-store");
 const { AppStore } = require("./services/app-store");
 const { TunnelManager } = require("./services/tunnel-manager");
+const { WholeDeviceVpnService } = require("./services/whole-device-vpn-service");
+const { RoutingService } = require("./services/routing-service");
+const { WireGuardInstallService } = require("./services/wireguard-install-service");
 const { registeredApps, routedInstallerFor, builtInUpdaterFor, launch, isRunning, quit } = require("./services/app-launcher");
 const { RoutedInstallerService } = require("./services/routed-installer-service");
 const { UpdaterProxyService } = require("./services/updater-proxy-service");
@@ -18,6 +21,9 @@ let window;
 let configStore;
 let appStore;
 let tunnelManager;
+let routingService;
+let wholeDeviceVpn;
+let wireGuardInstallService;
 let updateService;
 let routedInstallerService;
 let updaterProxyService;
@@ -89,7 +95,7 @@ async function getState() {
   if (!profiles.some((profile) => profile.id === selectedProfileId)) {
     selectedProfileId = profiles[0]?.id || null;
   }
-  const tunnel = await tunnelManager.status();
+  const tunnel = await routingService.status();
   if (tunnel.running && profiles.some((profile) => profile.id === tunnel.profileId)) {
     selectedProfileId = tunnel.profileId;
   }
@@ -111,6 +117,7 @@ async function getState() {
     customApps,
     selectedApp,
     tunnel,
+    wireGuardInstall: wireGuardInstallService.status(),
     updaterProxy: updaterProxyService.status(),
     update: updateService.status()
   };
@@ -125,6 +132,23 @@ app.whenReady().then(async () => {
     resourcesPath: process.resourcesPath,
     isPackaged: app.isPackaged,
     projectRoot
+  });
+  wholeDeviceVpn = new WholeDeviceVpnService({ userDataPath: app.getPath("userData") });
+  routingService = new RoutingService({
+    userDataPath: app.getPath("userData"), appTunnel: tunnelManager, wholeDevice: wholeDeviceVpn
+  });
+  const wireguardSession = session.fromPartition("tunneldeck-wireguard-installer", { cache: false });
+  wireGuardInstallService = new WireGuardInstallService({
+    userDataPath: app.getPath("userData"),
+    adapter: wholeDeviceVpn.adapter,
+    fetchImpl: async (url, options) => {
+      const proxy = await tunnelManager.status();
+      await wireguardSession.setProxy(proxy.healthy
+        ? { mode: "fixed_servers", proxyRules: "http://127.0.0.1:25345", proxyBypassRules: "<-loopback>" }
+        : { mode: "direct" });
+      await wireguardSession.closeAllConnections();
+      return wireguardSession.fetch(url, options);
+    }
   });
   updateService = new UpdateService({
     currentVersion: app.getVersion(),
@@ -175,23 +199,37 @@ app.on("window-all-closed", () => {
 });
 
 app.on("before-quit", (event) => {
-  if (quittingAfterProxyRestore || !updaterProxyService?.status().active) return;
+  if (quittingAfterProxyRestore || !wholeDeviceVpn) return;
+  // The native VPN must be removed before quitting; a failed removal keeps recovery available.
+  if (!wholeDeviceVpn.readState() && !updaterProxyService?.status().active && !wireGuardInstallService?.busy) return;
   event.preventDefault();
-  updaterProxyService.stop().then(() => {
+  (async () => {
+    if (routingService.busy) throw new Error("Wait for the route change to finish before quitting TunnelDeck.");
+    if (wireGuardInstallService?.busy) throw new Error("Wait for WireGuard installation to finish before quitting TunnelDeck.");
+    if (updaterProxyService?.status().active) await updaterProxyService.stop();
+    if (wholeDeviceVpn.readState()) await wholeDeviceVpn.stop();
+  })().then(() => {
     quittingAfterProxyRestore = true;
     app.quit();
   }).catch((error) => {
+    if (!window || window.isDestroyed()) createWindow();
     dialog.showMessageBox(window, {
       type: "warning",
       buttons: ["Keep TunnelDeck open"],
       title: "Restore network settings before quitting",
       message: error.message,
-      detail: "TunnelDeck is staying open so the temporary updater proxy is not left without its local PAC service."
+      detail: wireGuardInstallService?.busy
+        ? "WireGuard installation is still in progress. Keep TunnelDeck open until it finishes."
+        : "TunnelDeck is staying open so you can restore the network. Stop whole-device VPN or restore updater settings before quitting."
     }).catch(() => {});
   });
 });
 
 ipcMain.handle("state:get", getState);
+
+function requireInstallationFinished() {
+  if (wireGuardInstallService.busy) throw new Error("Wait for WireGuard installation to finish before changing routes.");
+}
 
 ipcMain.handle("profile:select", async (_event, id) => {
   if (typeof id !== "string" || !configStore.load().some((profile) => profile.id === id)) {
@@ -202,10 +240,14 @@ ipcMain.handle("profile:select", async (_event, id) => {
 });
 
 ipcMain.handle("profile:switch", async (_event, id) => {
+  requireInstallationFinished();
   const profile = configStore.load().find((item) => item.id === id);
   if (!profile) throw new Error("The selected VPN profile is unavailable.");
+  const current = await routingService.status();
+  const previousProfile = configStore.load().find((item) => item.id === current.profileId);
+  if (updaterProxyService.status().active) await updaterProxyService.stop();
+  await routingService.switch(profile, previousProfile);
   selectedProfileId = id;
-  await tunnelManager.switch(profile);
   return { ...(await getState()), notice: `Tunnel switched to ${profile.label}.` };
 });
 
@@ -216,7 +258,7 @@ ipcMain.handle("profile:import", async () => {
     filters: [{ name: "WireGuard config", extensions: ["conf"] }]
   });
   if (result.canceled || !result.filePaths[0]) return getState();
-  const tunnel = await tunnelManager.status();
+  const tunnel = await routingService.status();
   const profile = configStore.import(result.filePaths[0]);
   if (!tunnel.running) selectedProfileId = profile.id;
   return { ...(await getState()), notice: tunnel.running ? "Profile imported. The live route was not changed." : "VPN profile imported." };
@@ -224,7 +266,7 @@ ipcMain.handle("profile:import", async () => {
 
 ipcMain.handle("profile:delete", async (_event, id) => {
   if (typeof id !== "string") throw new Error("The selected VPN profile is unavailable.");
-  const tunnel = await tunnelManager.status();
+  const tunnel = await routingService.status();
   if (tunnel.running && tunnel.profileId === id) {
     throw new Error("This VPN profile is in use. Stop the tunnel before deleting it.");
   }
@@ -234,16 +276,60 @@ ipcMain.handle("profile:delete", async (_event, id) => {
 });
 
 ipcMain.handle("tunnel:start", async () => {
+  requireInstallationFinished();
   const profile = configStore.load().find((item) => item.id === selectedProfileId);
   if (!profile) throw new Error("Import and select a WireGuard config first.");
-  await tunnelManager.start(profile);
+  await routingService.start(profile);
   return getState();
 });
 
 ipcMain.handle("tunnel:stop", async () => {
+  requireInstallationFinished();
   if (updaterProxyService.status().active) await updaterProxyService.stop();
-  await tunnelManager.stop();
+  await routingService.stop();
   return getState();
+});
+
+ipcMain.handle("routing:set-mode", async (_event, mode) => {
+  requireInstallationFinished();
+  if (!["app-only", "whole-device"].includes(mode)) throw new Error("Choose App only or Whole device.");
+  const current = await routingService.status();
+  if (current.mode === mode) return getState();
+  const profile = configStore.load().find((item) => item.id === current.profileId);
+  if (current.running) {
+    const result = await dialog.showMessageBox(window, {
+      type: "warning",
+      buttons: ["Cancel", mode === "whole-device" ? "Use whole-device VPN" : "Use App only"],
+      defaultId: 1, cancelId: 0,
+      title: "Change routing mode",
+      message: mode === "whole-device"
+        ? "Route this PC's internet traffic through the selected VPN?"
+        : "Return other applications to the usual network?",
+      detail: "The connection will pause briefly. Windows will request administrator approval for whole-device VPN. Reopen any apps previously launched by TunnelDeck so they receive the new routing settings."
+    });
+    if (result.response === 0) return getState();
+  }
+  if (updaterProxyService.status().active) await updaterProxyService.stop();
+  await routingService.change(mode, profile);
+  return {
+    ...(await getState()),
+    notice: current.running
+      ? "Routing mode changed. Reopen apps previously launched by TunnelDeck to apply the new route."
+      : "Routing mode selected. Start the tunnel when ready."
+  };
+});
+
+ipcMain.handle("routing:install-wireguard", async () => {
+  if (routingService.busy) throw new Error("Wait for the route change to finish before installing WireGuard.");
+  const result = await wireGuardInstallService.install();
+  return {
+    ...(await getState()),
+    notice: result.restartRequired
+      ? "WireGuard installed. Restart Windows before using whole-device VPN."
+      : result.alreadyInstalled
+        ? "WireGuard is already installed and verified. Your current route was not changed."
+        : "WireGuard installed and verified. Select Whole device and start the VPN when ready. Your current route was not changed."
+  };
 });
 
 ipcMain.handle("app:select-registered", async (_event, id) => {
@@ -281,7 +367,7 @@ ipcMain.handle("app:remove-custom", async (_event, id) => {
 });
 
 ipcMain.handle("app:launch", async () => {
-  const tunnel = await tunnelManager.status();
+  const tunnel = await routingService.status();
   if (!tunnel.healthy) throw new Error("Start a healthy tunnel before launching the selected app.");
   if (!selectedApp) throw new Error("Select an application first.");
   if (!selectedApp.path) throw new Error(`${selectedApp.displayName} was not detected on this device.`);
@@ -296,7 +382,8 @@ ipcMain.handle("app:launch", async () => {
     await launch(selectedApp, {
       workingDirectory: result.filePaths[0],
       launcherDirectory: path.join(app.getPath("userData"), "runtime", "launchers"),
-      stagingDirectory: path.join(app.getPath("userData"), "runtime", "staged-apps")
+      stagingDirectory: path.join(app.getPath("userData"), "runtime", "staged-apps"),
+      routingMode: tunnel.mode
     });
     return { ...(await getState()), notice: `Codex CLI opened in ${path.basename(result.filePaths[0])}.` };
   }
@@ -307,7 +394,7 @@ ipcMain.handle("app:launch", async () => {
       defaultId: 1,
       cancelId: 0,
       title: `${selectedApp.displayName} is already open`,
-      message: `${selectedApp.displayName} must restart to receive the private route settings.`,
+      message: `${selectedApp.displayName} must restart to receive the current routing settings.`,
       detail: "Unsaved work in the application may be lost."
     });
     if (result.response === 0) return getState();
@@ -320,7 +407,7 @@ ipcMain.handle("app:launch", async () => {
       throw new Error(`${selectedApp.displayName} did not close. Quit it manually, then try again.`);
     }
   }
-  await launch(selectedApp);
+  await launch(selectedApp, { routingMode: tunnel.mode });
   return { ...(await getState()), notice: `${selectedApp.displayName} launched through the shared route.` };
 });
 
