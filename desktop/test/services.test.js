@@ -329,9 +329,41 @@ test("Microsoft Store Codex launches directly with proxy settings", async (t) =>
   ]);
   assert.equal(launched.options.cwd, path.dirname(desktopPath));
   assert.equal(launched.options.windowsHide, false);
+  assert.equal(launched.options.env.NODE_USE_ENV_PROXY, "1");
   assert.equal(launched.options.env.HTTP_PROXY, "http://127.0.0.1:25345");
   assert.equal(launched.options.env.HTTPS_PROXY, "http://127.0.0.1:25345");
   assert.equal(launched.options.env.ALL_PROXY, "socks5://127.0.0.1:25344");
+  assert.equal(launched.options.env.NO_PROXY, "localhost,127.0.0.1,::1,.local");
+});
+
+test("macOS desktop launches enable Node proxy routing for app WebSockets", async (t) => {
+  const root = temporaryDirectory(t);
+  const desktopPath = path.join(root, "ChatGPT.app");
+  fs.mkdirSync(desktopPath);
+  let launched;
+
+  await launch({
+    id: "registered:codex",
+    displayName: "Codex",
+    launchMode: "desktop",
+    path: desktopPath
+  }, {
+    platform: "darwin",
+    processSpawner: async (command, args, options) => {
+      launched = { command, args, options };
+    }
+  });
+
+  assert.equal(launched.command, "/usr/bin/open");
+  assert.deepEqual(launched.args, [
+    "-na",
+    desktopPath,
+    "--args",
+    "--proxy-server=socks5://127.0.0.1:25344",
+    "--proxy-bypass-list=localhost;127.0.0.1;::1;<local>"
+  ]);
+  assert.equal(launched.options.env.NODE_USE_ENV_PROXY, "1");
+  assert.equal(launched.options.env.HTTPS_PROXY, "http://127.0.0.1:25345");
   assert.equal(launched.options.env.NO_PROXY, "localhost,127.0.0.1,::1,.local");
 });
 

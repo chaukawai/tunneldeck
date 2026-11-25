@@ -153,6 +153,7 @@ macOS 開發者亦可喺 Finder double-click `menu`，使用 GUI 選擇 Run、Bu
 2. 選 profile，按 `Start tunnel`。
 3. 從 `Verified` 選 Codex Desktop、Codex CLI 或 Claude Desktop，或者按 `Select application…` 加入 custom app。
 4. Desktop app 按 `Launch <app>`；Codex CLI 按 `Open Codex CLI`，再選擇 project folder。之後可再 launch 其他 app 或 CLI session，共用同一 VPN profile。
+   TunnelDeck 亦會啟用 Node environment proxy support，令 Codex Remote Control 使用嘅 HTTP/WebSocket client 沿用同一條 private route；呢個機制唔依賴 macOS updater mode。
 5. macOS Codex 內置 updater 唔會沿用 Chromium per-app proxy。選中 Codex 並保持 tunnel live，按 `Enable updater mode`，確認提示後批准 macOS administrator request。
 6. TunnelDeck 會打開／帶到 Codex；喺 Codex 選單按 `Check for Updates`，繼續使用原生 updater 完成檢查、下載同安裝。
 7. 更新完成後返 TunnelDeck 按 `Restore network`。如未手動還原，TunnelDeck 會於 30 分鐘後、停止 shared tunnel 或正常退出前嘗試還原。
@@ -210,6 +211,8 @@ Local proxies：
 ## Compatibility boundary
 
 App only 係 application proxy launcher；Windows Whole device 透過官方 WireGuard tunnel service 提供系統 VPN。Registered integrations 已針對 app launch flags 驗證；Custom apps 只有喺本身支援 Chromium proxy flags、`HTTP_PROXY`／`HTTPS_PROXY`／`ALL_PROXY` 或等效設定時先會經 tunnel，所以 UI 會清楚標示 `Compatibility not verified`。
+
+TunnelDeck 啟動 desktop app 時亦會設定 `NODE_USE_ENV_PROXY=1`。支援呢個 Node runtime option 嘅 Electron main-process HTTP 同 WebSocket requests（包括 Codex Remote Control transport）會讀取同一組 `HTTP_PROXY`／`HTTPS_PROXY`／`NO_PROXY`，經 local HTTP proxy 路由；呢個係 per-process launch behavior，唔會開啟 macOS Automatic Proxy，亦唔會取代 updater mode。
 
 macOS built-in updater mode 係例外：Sparkle 使用系統 networking，唔會讀取 Chromium flags，所以 TunnelDeck 需要暫時修改 active network service 嘅 Automatic Proxy 設定。PAC 只匹配指定 OpenAI domains，但呢個限制係 domain-based，唔係 process-based；真正只攔截單一 process 需要已簽署並取得 entitlement 嘅 macOS Network Extension。
 

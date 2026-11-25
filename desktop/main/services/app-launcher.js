@@ -312,6 +312,7 @@ function registeredApps(options = {}) {
 
 function proxyVariables() {
   return {
+    NODE_USE_ENV_PROXY: "1",
     HTTP_PROXY: "http://127.0.0.1:25345",
     HTTPS_PROXY: "http://127.0.0.1:25345",
     ALL_PROXY: "socks5://127.0.0.1:25344",
