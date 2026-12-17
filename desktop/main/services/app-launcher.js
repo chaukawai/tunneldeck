@@ -323,8 +323,11 @@ function codexCliCandidates({
         path.join(homeDirectory, "Library", "pnpm", "codex"),
         "/opt/homebrew/bin/codex",
         "/usr/local/bin/codex",
-        "/Applications/ChatGPT.app/Contents/Resources/codex",
-        "/Applications/Codex.app/Contents/Resources/codex"
+        // Finder and the update helper do not inherit the user's shell PATH.
+        ...["ChatGPT", "Codex"].flatMap((name) => [
+          `/Applications/${name}.app/Contents/Resources/codex`,
+          `/Applications/${name}.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex`
+        ])
       ]
     : platform === "win32"
       ? [

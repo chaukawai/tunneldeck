@@ -10,10 +10,21 @@
   <body>
     <main class="shell">
       <aside class="sidebar">
-        <div class="brand">
-          <div class="brand-mark" aria-hidden="true">⌘</div>
-          <div><strong>TunnelDeck</strong><span>Private routing</span></div>
-        </div>
+        <header>
+          <div class="brand">
+            <div class="brand-mark" aria-hidden="true">⌘</div>
+            <div><strong>TunnelDeck</strong><span id="current-version">Private routing</span></div>
+          </div>
+          <div class="update-controls">
+            <button id="check-updates" type="button">Check for updates</button>
+            <button id="set-update-link" type="button" aria-label="Change update link" title="Change update link" aria-haspopup="dialog" hidden>
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>
+              </svg>
+            </button>
+          </div>
+          <p id="update-feedback" role="status"></p>
+        </header>
 
         <section aria-labelledby="verified-heading">
           <p class="eyebrow" id="verified-heading">Verified</p>
@@ -32,7 +43,6 @@
           <span id="transport-label">SOCKS5 · 25344</span>
           <span id="http-proxy-label">HTTP · 25345</span>
           <button id="open-logs">Open logs</button>
-          <button id="check-updates">Check for updates</button>
         </div>
       </aside>
 
@@ -84,8 +94,14 @@
           <div>
             <b id="update-title">Update available</b>
             <p id="update-message"></p>
+            <p id="update-error"></p>
+            <progress id="update-progress" aria-label="Installer download" max="100" value="0" hidden></progress>
           </div>
-          <button id="download-update">Download update</button>
+          <div class="update-actions">
+            <button id="download-update" aria-describedby="update-message update-error">Download update</button>
+            <button id="manual-update" aria-describedby="update-message update-error" hidden>Open installer</button>
+            <button id="browser-update" hidden>Open in browser</button>
+          </div>
         </section>
 
         <section id="app-update-banner" class="update-banner" aria-live="polite" hidden>
@@ -108,6 +124,19 @@
         <strong id="loading-message">Preparing route…</strong>
       </div>
     </main>
+    <dialog id="update-dialog" aria-labelledby="update-dialog-title" aria-describedby="update-help">
+      <form method="dialog">
+        <h2 id="update-dialog-title">Set update link</h2>
+        <p id="update-help">Paste the Google Drive link to your company’s <b>latest.json</b> file. Anyone with the link must be able to download it without signing in.</p>
+        <label for="update-link">Google Drive file link</label>
+        <input id="update-link" type="url" required autofocus autocomplete="off" spellcheck="false" maxlength="2048" placeholder="https://drive.google.com/file/d/…/view" />
+        <div class="dialog-actions">
+          <button id="restore-update-default" type="button" hidden>Use default link</button>
+          <button id="cancel-update-link" type="button">Cancel</button>
+          <button id="save-update-link" type="submit">Save and check</button>
+        </div>
+      </form>
+    </dialog>
     <script src="app.js"></script>
   </body>
 </html>

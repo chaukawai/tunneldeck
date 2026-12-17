@@ -1,3 +1,4 @@
+import drive from "../desktop/main/services/google-drive.js";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
@@ -10,9 +11,7 @@ const value = (process.argv[2] || "").trim();
 if (!value) {
   throw new Error("Usage: ./tunnelctl set-update-url \"https://drive.google.com/file/d/FILE_ID/view\"");
 }
-const parsed = new URL(value);
-if (parsed.protocol !== "https:") throw new Error("The update manifest URL must use HTTPS.");
-if (parsed.hostname !== "drive.google.com") throw new Error("The update manifest URL must be a Google Drive share link.");
+drive.googleDriveDownloadUrl(value);
 
 let lines = [];
 try {

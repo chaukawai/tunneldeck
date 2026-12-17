@@ -1,3 +1,5 @@
+import { createPublicKey } from "node:crypto";
+import drive from "../desktop/main/services/google-drive.js";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
@@ -19,14 +21,13 @@ async function localManifestUrl() {
 }
 
 const manifestUrl = (process.env.TUNNELDECK_UPDATE_MANIFEST_URL || await localManifestUrl()).trim();
-if (manifestUrl) {
-  const parsed = new URL(manifestUrl);
-  if (parsed.protocol !== "https:") throw new Error("TUNNELDECK_UPDATE_MANIFEST_URL must use HTTPS.");
-  if (parsed.hostname !== "drive.google.com") throw new Error("TUNNELDECK_UPDATE_MANIFEST_URL must be a Google Drive share link.");
-}
+if (manifestUrl) drive.googleDriveDownloadUrl(manifestUrl);
+const key = createPublicKey(await readFile(path.join(projectRoot, "updates", "release-public.pem")));
+if (key.asymmetricKeyType !== "ed25519") throw new Error("The release public key must be Ed25519.");
+const publicKey = key.export({ type: "spki", format: "pem" });
 
 await mkdir(path.dirname(destination), { recursive: true });
-await writeFile(destination, `${JSON.stringify({ manifestUrl }, null, 2)}\n`, { mode: 0o600 });
+await writeFile(destination, `${JSON.stringify({ manifestUrl, publicKey }, null, 2)}\n`, { mode: 0o600 });
 process.stdout.write(manifestUrl
-  ? `Update manifest configured: ${manifestUrl}\n`
-  : "Update manifest is not configured. Run ./tunnelctl set-update-url <Google Drive URL>.\n");
+  ? "Google Drive update link configured.\n"
+  : "Choose Check for updates to set a Google Drive link, or run ./tunnelctl set-update-url before building.\n");

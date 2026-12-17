@@ -6,8 +6,8 @@ TunnelDeck 係一個 macOS／Windows private routing desktop app。App only 會�
 
 | Item | Current snapshot |
 |---|---|
-| App version | `0.3.1` |
-| Snapshot date | `2026-08-19` |
+| App version | `0.3.5` |
+| Snapshot date | `2026-12-17` |
 | Shared UI | Electron，macOS／Windows 共用 codebase |
 | macOS package | Universal Apple Silicon + Intel，macOS 13+ |
 | Windows package | x64 per-user installer，Windows 10/11 |
@@ -66,7 +66,7 @@ runtime/
 
 ### Windows
 
-1. 下載 `TunnelDeck Setup 0.3.1.exe`。
+1. 下載 `TunnelDeck Setup 0.3.5.exe`。
 2. Double-click installer；預設係 current-user install，通常唔需要 administrator password。
 3. 從 Desktop shortcut 或 Start Menu 打開 TunnelDeck。
 4. Import 自己 VPN provider 匯出嘅 WireGuard `.conf`。
@@ -82,11 +82,15 @@ Installer 已包含 Windows x64 Electron runtime 同 `wireproxy.exe`。其他非
 
 ### macOS
 
-1. 下載並打開 `TunnelDeck-0.3.1-universal.dmg`。
+1. 下載並打開 `TunnelDeck-0.3.5-universal.dmg`。
 2. 將 TunnelDeck 拖入 Applications。
 3. 打開 TunnelDeck，import WireGuard `.conf`，然後 start tunnel 同 launch application。
 
-Release build 預設關閉 macOS identity auto-discovery，亦未設定 Apple notarization 或 Windows Authenticode signing，所以測試 package 可能出現 Gatekeeper／SmartScreen warning；正式公開派發前應用獨立 release config 加入兩個平台嘅 code signing。
+Release build 預設使用 macOS ad hoc 簽署，未設定 Apple notarization 或 Windows Authenticode signing，所以測試 package 可能出現 Gatekeeper／SmartScreen warning；正式公開派發前應用獨立 release config 加入兩個平台嘅 code signing。
+
+### Google Drive 更新
+
+左上角 **Check for updates** 可以檢查新版。發版機可以預設公司 Google Drive 嘅 `latest.json` 分享連結，亦支援喺 App 手動貼上同還原預設連結。0.3.4 開始，App 會驗證發版簽名同安裝檔 SHA-256。按 **Update & restart** 再確認先會安裝同重開。由 0.3.5 開始，Mac 自動更新唔成功時，已驗證嘅安裝檔會提供 **Open installer**。開啟後按 ⌘Q 退出 TunnelDeck，將磁碟映像內嘅 TunnelDeck 拖入 Applications，選擇 **Replace**，再由 Applications 重開。原版 0.3.3 或更舊版本要先用原有安裝程式升級一次。[首次設定、Drive 目錄結構同發版步驟](updates/README.md)
 
 ## Build from source
 
@@ -126,8 +130,8 @@ npm run desktop:dev
 輸出位置：
 
 ```text
-dist/desktop/TunnelDeck-0.3.1-universal.dmg
-dist/desktop/TunnelDeck-0.3.1-universal.zip
+dist/desktop/TunnelDeck-0.3.5-universal.dmg
+dist/desktop/TunnelDeck-0.3.5-universal.zip
 ```
 
 ### Build Windows installer
@@ -145,7 +149,7 @@ macOS developer亦可用：
 輸出位置：
 
 ```text
-dist/desktop/TunnelDeck Setup 0.3.1.exe
+dist/desktop/TunnelDeck Setup 0.3.5.exe
 ```
 
 正式 Windows release 建議喺 Windows x64 或 Windows CI runner build 同 sign。`npm run desktop:build:all`／`./tunnelctl build-desktop-all` 會嘗試一次建立兩個平台 packages。

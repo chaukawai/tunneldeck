@@ -26,11 +26,23 @@ const elements = {
   launchAction: document.querySelector("#launch-action"),
   refreshAction: document.querySelector("#refresh-action"),
   openLogs: document.querySelector("#open-logs"),
+  currentVersion: document.querySelector("#current-version"),
   checkUpdates: document.querySelector("#check-updates"),
+  setUpdateLink: document.querySelector("#set-update-link"),
+  updateFeedback: document.querySelector("#update-feedback"),
+  updateDialog: document.querySelector("#update-dialog"),
+  updateDialogTitle: document.querySelector("#update-dialog-title"),
+  restoreUpdateDefault: document.querySelector("#restore-update-default"),
+  updateLink: document.querySelector("#update-link"),
+  saveUpdateLink: document.querySelector("#save-update-link"),
   updateBanner: document.querySelector("#update-banner"),
   updateTitle: document.querySelector("#update-title"),
   updateMessage: document.querySelector("#update-message"),
+  updateError: document.querySelector("#update-error"),
+  updateProgress: document.querySelector("#update-progress"),
   downloadUpdate: document.querySelector("#download-update"),
+  manualUpdate: document.querySelector("#manual-update"),
+  browserUpdate: document.querySelector("#browser-update"),
   appUpdateBanner: document.querySelector("#app-update-banner"),
   appUpdateTitle: document.querySelector("#app-update-title"),
   appUpdateMessage: document.querySelector("#app-update-message"),
@@ -51,6 +63,9 @@ let state;
 let busy = false;
 let pinnedActivity = null;
 let requestRevision = 0;
+let pendingUpdate = null;
+let updateFailure = null;
+let updateFeedbackTimer;
 
 const ERROR_PIN_MS = 20_000;
 const NOTICE_PIN_MS = 8_000;
@@ -92,6 +107,94 @@ function applyDefaultActivity(profile, live, degraded, cliSelected, legacy, upda
   else setActivity("Profile required", "Import a WireGuard config to continue.");
 }
 
+function installPrerequisite() {
+  if (state.wireGuardInstall?.busy) return "Wait for WireGuard installation to finish.";
+  if (state.tunnel.busy) return "Wait for the route change to finish.";
+  if (state.updaterProxy.active) return "Choose Restore network to exit updater mode before installing.";
+  if (state.tunnel.wholeDevice?.running || (state.tunnel.mode === "whole-device" && state.tunnel.running)) {
+    return "Stop the whole-device VPN before installing.";
+  }
+  if (state.platform === "win32" && state.tunnel.wholeDevice?.queryFailed) {
+    return "Check the Windows VPN status before installing.";
+  }
+  if (state.platform === "win32" && state.tunnel.running) {
+    return "Stop the shared tunnel before installing. Routed apps will disconnect.";
+  }
+  return "";
+}
+
+function renderInstallProgress() {
+  if (busy) return;
+  let message = "";
+  if (state?.update.installing) message = `Installing TunnelDeck ${state.update.latestVersion} and restarting…`;
+  else if (pendingUpdate === "install") message = "Preparing to update and restart TunnelDeck…";
+  else if (state?.wireGuardInstall?.busy) {
+    message = state.wireGuardInstall.phase === "downloading"
+      ? "Downloading and verifying official WireGuard…"
+      : "Installing WireGuard… Approve the Windows administrator prompt when it appears.";
+  }
+  document.querySelector(".sidebar").inert = Boolean(message);
+  document.querySelector(".workspace").inert = Boolean(message);
+  elements.loading.hidden = !message;
+  if (message && elements.loadingMessage.textContent !== message) elements.loadingMessage.textContent = message;
+}
+
+// Avoid re-announcing unchanged live-region text on every state poll.
+function updateText(element, text) {
+  if (element.textContent !== text) element.textContent = text;
+}
+
+function renderUpdate(update) {
+  renderInstallProgress();
+  const checking = update.checking || pendingUpdate === "check" || pendingUpdate === "link";
+  const downloading = update.downloading || (pendingUpdate === "download" && update.verifiedSource);
+  const disabled = Boolean(busy || pendingUpdate || checking || downloading || update.installing);
+  elements.currentVersion.textContent = state.testBuild
+    ? `v${update.currentVersion} ${state.testBuild}`
+    : `Private routing · v${update.currentVersion}`;
+  elements.checkUpdates.disabled = disabled;
+  elements.checkUpdates.textContent = checking ? "Checking…" : "Check for updates";
+  elements.setUpdateLink.hidden = !update.configured || !update.canConfigure;
+  elements.setUpdateLink.disabled = disabled;
+  elements.saveUpdateLink.disabled = disabled;
+  elements.restoreUpdateDefault.disabled = disabled;
+  elements.restoreUpdateDefault.hidden = !update.hasDefault || !update.customLink;
+  elements.updateBanner.hidden = !update.available;
+  if (!update.available) return;
+
+  const progress = update.progress || 0;
+  const fallback = update.browserFallback && !update.ready && !downloading;
+  const project = state.runtimeMode === "project";
+  const manual = update.ready && (project || update.manualFallback);
+  const showSteps = Boolean(manual && update.manualSteps);
+  const blocker = update.ready && installPrerequisite();
+  let message = update.notes || "A newer TunnelDeck installer is available.";
+  if (fallback) message = "Retry the download or open the Google Drive file in your browser.";
+  if (update.ready) {
+    message = "Save your work. TunnelDeck will restart after you confirm.";
+    if (showSteps) message = update.manualSteps;
+    else if (project) message = "Project builds can’t restart into an update. Open the installer to install TunnelDeck.";
+    else if (update.manualFallback) message = "Retry the update or open the installer to complete it manually.";
+  }
+  elements.updateBanner.classList.toggle("manual-install", showSteps);
+  updateText(elements.updateTitle, showSteps
+    ? `Install TunnelDeck ${update.latestVersion} manually`
+    : `TunnelDeck ${update.latestVersion} ${update.ready ? "verified" : "available"}`);
+  updateText(elements.updateMessage, blocker || message);
+  updateText(elements.updateError, updateFailure && updateFailure.version === update.latestVersion ? updateFailure.message : "");
+  elements.updateProgress.hidden = !downloading;
+  elements.updateProgress.value = progress;
+  elements.downloadUpdate.hidden = showSteps || (update.ready && project);
+  elements.downloadUpdate.disabled = disabled || Boolean(blocker);
+  updateText(elements.downloadUpdate, downloading ? `Downloading ${progress}%`
+    : update.ready ? "Update & restart"
+    : fallback ? "Retry download" : "Download update");
+  elements.manualUpdate.hidden = !manual;
+  elements.manualUpdate.disabled = disabled || Boolean(blocker);
+  elements.browserUpdate.hidden = !fallback;
+  elements.browserUpdate.disabled = disabled;
+}
+
 function render(next) {
   state = next;
   const profile = state.profiles.find((item) => item.id === state.selectedProfileId);
@@ -100,19 +203,10 @@ function render(next) {
   const live = state.tunnel.healthy;
   const degraded = state.tunnel.degraded;
   const legacy = state.tunnel.legacy;
-  const update = state.update;
   const updaterProxy = state.updaterProxy;
   const wholeDevice = state.tunnel.mode === "whole-device";
   const wholeDeviceStatus = state.tunnel.wholeDevice;
   const installingWireGuard = Boolean(state.wireGuardInstall?.busy);
-  if (!busy) {
-    elements.loading.hidden = !installingWireGuard;
-    if (installingWireGuard) elements.loadingMessage.textContent = state.wireGuardInstall.phase === "downloading"
-      ? "Downloading and verifying official WireGuard…"
-      : "Installing WireGuard… Approve the Windows administrator prompt when it appears.";
-    document.querySelector(".sidebar").inert = installingWireGuard;
-    document.querySelector(".workspace").inert = installingWireGuard;
-  }
   document.body.dataset.platform = state.platform;
   document.title = state.runtimeMode === "project" ? "TunnelDeck — Project" : "TunnelDeck";
 
@@ -266,16 +360,7 @@ function render(next) {
   elements.tunnelAction.disabled = busy || installingWireGuard || state.tunnel.busy || legacy || (!state.tunnel.running && (!profile || (wholeDevice && !wholeDeviceStatus.available)));
   elements.profileAction.disabled = busy;
   elements.refreshAction.disabled = busy;
-  elements.checkUpdates.disabled = busy || !update.configured || update.checking;
-  elements.checkUpdates.textContent = update.checking
-    ? "Checking for updates…"
-    : update.configured ? "Check for updates" : "Updates not configured";
-  elements.updateBanner.hidden = !update.available;
-  if (update.available) {
-    elements.updateTitle.textContent = `TunnelDeck ${update.latestVersion} available`;
-    elements.updateMessage.textContent = update.notes || "A newer TunnelDeck installer is ready to download.";
-    elements.downloadUpdate.disabled = busy;
-  }
+  renderUpdate(state.update);
   const builtInUpdater = selectedApp?.builtInUpdater;
   elements.appUpdateBanner.hidden = !builtInUpdater && !updaterProxy.active;
   if (updaterProxy.active) {
@@ -307,9 +392,9 @@ function render(next) {
 }
 
 async function perform(message, action) {
-  if (busy) return;
+  if (busy || pendingUpdate === "install" || state?.update.installing) return;
   busy = true;
-  requestRevision++;
+  const revision = ++requestRevision;
   document.querySelector(".sidebar").inert = true;
   document.querySelector(".workspace").inert = true;
   elements.loading.hidden = false;
@@ -318,7 +403,8 @@ async function perform(message, action) {
     const next = await action();
     busy = false;
     elements.loading.hidden = true;
-    render(next);
+    // An independent download may have completed while the route action was in flight.
+    render(revision !== requestRevision && state ? { ...next, update: state.update } : next);
     if (next.notice) setActivity("Completed", next.notice, false, NOTICE_PIN_MS);
   } catch (error) {
     busy = false;
@@ -327,8 +413,7 @@ async function perform(message, action) {
     setActivity("Action failed", message, true, ERROR_PIN_MS);
     try { render(await window.tunnelDeck.getState()); } catch { if (state) render(state); }
   } finally {
-    document.querySelector(".sidebar").inert = Boolean(state?.wireGuardInstall?.busy);
-    document.querySelector(".workspace").inert = Boolean(state?.wireGuardInstall?.busy);
+    renderInstallProgress();
   }
 }
 
@@ -369,8 +454,91 @@ elements.openLogs.addEventListener("click", () => perform("Opening logs…", asy
   await window.tunnelDeck.openLogs();
   return state;
 }));
-elements.checkUpdates.addEventListener("click", () => perform("Checking for updates…", window.tunnelDeck.checkForUpdates));
-elements.downloadUpdate.addEventListener("click", () => perform("Opening update download…", window.tunnelDeck.openUpdateDownload));
+function showUpdateFeedback(message, error = false) {
+  clearTimeout(updateFeedbackTimer);
+  elements.updateFeedback.classList.toggle("error", error);
+  elements.updateFeedback.textContent = message;
+  updateFeedbackTimer = setTimeout(() => {
+    elements.updateFeedback.textContent = "";
+  }, error ? ERROR_PIN_MS : NOTICE_PIN_MS);
+}
+
+// Keep route actions available during checks and downloads. Installation locks the controls.
+async function performUpdate(kind, action) {
+  if (busy || pendingUpdate || state.update.checking || state.update.downloading || state.update.installing) return;
+  const revision = ++requestRevision;
+  pendingUpdate = kind;
+  const checking = kind === "check" || kind === "link";
+  updateFailure = null;
+  if (checking) showUpdateFeedback("");
+  renderUpdate(state.update);
+  try {
+    const { update, notice } = await action();
+    state = { ...state, update };
+    if (notice && checking) showUpdateFeedback(notice);
+    else if (notice) setActivity("Update", notice, false, NOTICE_PIN_MS);
+    if (kind === "link") elements.updateLink.value = "";
+    if (checking && update.available && revision === requestRevision) {
+      renderUpdate(update);
+      elements.updateBanner.scrollIntoView({ block: "nearest" });
+    }
+  } catch (error) {
+    const message = (error.message || String(error)).replace(/^Error invoking remote method 'update:[^']+': (?:Error: )?/, "");
+    if (checking) showUpdateFeedback(message, true);
+    else {
+      updateFailure = { version: state.update.latestVersion, message };
+      setActivity("Update failed", message, true, ERROR_PIN_MS);
+    }
+    // Refresh verification and fallback status immediately, including after a failed install.
+    try {
+      const { update } = await window.tunnelDeck.getState();
+      state = { ...state, update };
+    } catch {
+      state.update = { ...state.update, checking: false, downloading: false, installing: false };
+    }
+  } finally {
+    requestRevision++;
+    pendingUpdate = null;
+    renderUpdate(state.update);
+    if (kind === "install" && !state.update.installing) {
+      const action = elements.downloadUpdate.hidden ? elements.manualUpdate : elements.downloadUpdate;
+      action.focus({ preventScroll: true });
+    }
+    if (state.update.available && ["download", "install", "installer"].includes(kind)) {
+      elements.updateBanner.scrollIntoView({ block: "nearest" });
+    }
+  }
+}
+
+function showUpdateDialog() {
+  elements.updateDialogTitle.textContent = state.update.configured ? "Change update link" : "Set update link";
+  if (state.update.hasDefault && !state.update.customLink) elements.updateDialogTitle.textContent = "Override default update link";
+  elements.updateDialog.showModal();
+  elements.updateLink.select();
+}
+
+elements.checkUpdates.addEventListener("click", () => {
+  if (state.update.configured) return performUpdate("check", window.tunnelDeck.checkForUpdates);
+  if (state.update.canConfigure) return showUpdateDialog();
+  showUpdateFeedback("Updates aren’t configured. Ask your administrator for an installer with an update link.", true);
+});
+elements.setUpdateLink.addEventListener("click", showUpdateDialog);
+elements.restoreUpdateDefault.addEventListener("click", () => {
+  elements.updateDialog.close();
+  performUpdate("link", window.tunnelDeck.restoreUpdateDefault);
+});
+document.querySelector("#cancel-update-link").addEventListener("click", () => elements.updateDialog.close());
+elements.updateDialog.querySelector("form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const url = elements.updateLink.value.trim();
+  elements.updateDialog.close();
+  performUpdate("link", () => window.tunnelDeck.setUpdateLink(url));
+});
+elements.downloadUpdate.addEventListener("click", () => state.update.ready
+  ? performUpdate("install", window.tunnelDeck.installUpdate)
+  : performUpdate("download", window.tunnelDeck.openUpdateDownload));
+elements.manualUpdate.addEventListener("click", () => performUpdate("installer", window.tunnelDeck.openUpdateInstaller));
+elements.browserUpdate.addEventListener("click", () => performUpdate("browser", window.tunnelDeck.openUpdateInBrowser));
 elements.builtInUpdaterAction.addEventListener("click", () => perform(
   state?.updaterProxy?.active ? "Restoring network settings…" : "Enabling built-in updater mode…",
   state?.updaterProxy?.active ? window.tunnelDeck.disableUpdaterProxy : window.tunnelDeck.enableUpdaterProxy

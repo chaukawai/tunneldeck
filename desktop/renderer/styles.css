@@ -14,15 +14,26 @@
 }
 
 * { box-sizing: border-box; }
-body { margin: 0; min-width: 0; min-height: 620px; background: var(--ink); color: var(--text); }
+body { margin: 0; min-width: 0; background: var(--ink); color: var(--text); }
 button, select { font: inherit; }
 button { color: inherit; }
-.shell { display: grid; grid-template-columns: 218px minmax(0, 1fr); min-height: 100vh; background: radial-gradient(circle at 84% 8%, rgba(69,135,255,.1), transparent 34%), linear-gradient(135deg, var(--ink), var(--deep-water)); }
-.sidebar { position: relative; display: flex; flex-direction: column; gap: 30px; padding: 32px 20px 24px; border-right: 1px solid var(--border); background: rgba(3, 14, 23, .46); }
+.shell { display: grid; grid-template-columns: 218px minmax(0, 1fr); height: 100vh; grid-template-rows: minmax(0, 1fr); background: radial-gradient(circle at 84% 8%, rgba(69,135,255,.1), transparent 34%), linear-gradient(135deg, var(--ink), var(--deep-water)); }
+.sidebar { position: relative; overflow-y: auto; display: flex; flex-direction: column; gap: 26px; padding: 32px 20px 24px; border-right: 1px solid var(--border); background: rgba(3, 14, 23, .46); }
 .brand { display: flex; align-items: center; gap: 10px; }
 .brand-mark { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: rgba(103,230,208,.13); color: var(--mint); }
 .brand strong { display: block; font-size: 13px; letter-spacing: .02em; }
 .brand span, .telemetry span { display: block; margin-top: 2px; font: 9px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--secondary); }
+.update-controls { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+.update-controls button, .dialog-actions button { padding: 0 10px; min-height: 32px; border-radius: 9px; border: 1px solid var(--border); color: var(--text); background: var(--surface); font-size: 11px; font-weight: 600; cursor: pointer; }
+#check-updates { flex: 1; padding-inline: 6px; }
+#set-update-link { padding: 0; flex: 0 0 32px; color: var(--secondary); }
+#set-update-link svg { vertical-align: middle; }
+.update-controls button:hover, .dialog-actions button:hover { border-color: var(--steel); }
+#set-update-link:hover { color: var(--text); }
+.update-controls button:disabled, .dialog-actions button:disabled { opacity: .42; cursor: not-allowed; }
+#update-feedback { margin: 8px 0 0; font-size: 11px; line-height: 1.45; color: var(--secondary); overflow-wrap: anywhere; }
+#update-feedback.error { color: var(--amber); }
+#update-feedback:empty { display: none; }
 .eyebrow { margin: 0 0 10px; font: 700 9px/1.2 ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .16em; text-transform: uppercase; color: var(--steel); }
 .eyebrow.mint { color: var(--mint); font-size: 11px; }
 .app-list { display: grid; gap: 6px; }
@@ -43,9 +54,9 @@ button { color: inherit; }
 .compatibility { margin: 7px 4px 0; color: var(--steel); font-size: 9px; }
 .telemetry { margin-top: auto; display: grid; gap: 4px; }
 .telemetry button { justify-self: start; margin-top: 8px; padding: 0; border: 0; background: none; color: var(--mint); font-size: 9px; cursor: pointer; }
-.telemetry button + button { margin-top: 2px; color: var(--secondary); }
 .telemetry button:disabled { opacity: .45; cursor: not-allowed; }
 .workspace { display: flex; flex-direction: column; gap: 22px; padding: 48px 28px 24px; min-width: 0; overflow-y: auto; }
+.workspace > * { flex-shrink: 0; }
 .header { display: flex; justify-content: space-between; align-items: flex-start; gap: 28px; }
 h1 { margin: 0; font-size: clamp(28px, 3vw, 42px); line-height: 1.05; letter-spacing: -.035em; font-weight: 650; }
 .supporting-copy { margin: 12px 0 0; max-width: 580px; color: var(--secondary); font-size: 13px; }
@@ -106,6 +117,23 @@ select { max-width: 190px; min-width: 145px; padding: 0 34px 0 12px; }
 .update-banner button { min-height: 36px; padding: 0 13px; border: 1px solid rgba(255,181,107,.38); border-radius: 9px; background: rgba(255,181,107,.12); color: var(--amber); font-size: 10px; font-weight: 700; cursor: pointer; }
 .update-banner button:hover { background: rgba(255,181,107,.2); }
 .update-banner button:disabled { opacity: .42; cursor: not-allowed; }
+.update-actions { display: grid; gap: 6px; }
+.manual-install #update-message { display: block; font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+#update-error { display: block; color: var(--amber); line-height: 1.45; overflow-wrap: anywhere; }
+#update-error:empty { display: none; }
+#download-update:not([hidden]) + #manual-update { color: var(--text); background: var(--surface); border-color: var(--border); }
+#download-update:not([hidden]) + #manual-update:hover { border-color: var(--steel); }
+#update-progress { width: 100%; height: 5px; margin-top: 6px; accent-color: var(--amber); }
+#update-dialog { width: min(410px, 90vw); padding: 22px; border: 1px solid var(--border); border-radius: 14px; color: var(--text); background: var(--deep-water); box-shadow: 0 18px 44px rgba(0,0,0,.34); }
+#update-dialog::backdrop { background: rgba(5,14,23,.76); }
+#update-dialog h2 { margin: 0; font-size: 17px; font-weight: 650; }
+#update-help { margin: 10px 0 18px; color: var(--secondary); font-size: 12px; line-height: 1.5; }
+#update-dialog label { font-size: 12px; font-weight: 600; }
+#update-link { width: 100%; padding: 10px; margin-top: 6px; border: 1px solid var(--border); border-radius: 9px; background: var(--ink); color: var(--text); font: inherit; font-size: 12px; }
+#update-link::placeholder { color: var(--secondary); }
+.dialog-actions { display: flex; justify-content: end; gap: 10px; margin-top: 20px; }
+#restore-update-default { margin-right: auto; }
+#save-update-link { background: rgba(69,135,255,.32); border-color: rgba(69,135,255,.58); }
 .activity { display: flex; align-items: flex-start; gap: 11px; min-height: 48px; padding: 4px 2px; }
 .activity > span { color: var(--mint); font-size: 10px; padding-top: 4px; }
 .activity b { color: var(--mint); font: 700 9px ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .11em; text-transform: uppercase; }

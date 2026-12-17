@@ -8,6 +8,7 @@ const { ConfigStore } = require("../main/services/config-store");
 const { AppStore } = require("../main/services/app-store");
 const { TunnelManager } = require("../main/services/tunnel-manager");
 const {
+  codexCliCandidates,
   detectCodexCli,
   launch,
   registeredApps,
@@ -177,6 +178,15 @@ test("Codex CLI is auto-detected from the process path", (t) => {
     environment: { PATH: root },
     homeDirectory: path.join(root, "empty-home")
   }), executablePath);
+});
+
+test("Mac relaunch can locate the bundled Codex CLI with only a system PATH", () => {
+  const candidates = codexCliCandidates({ platform: "darwin", environment: { PATH: "/usr/bin" } });
+  for (const name of ["ChatGPT", "Codex"]) {
+    const resources = `/Applications/${name}.app/Contents/Resources`;
+    assert.ok(candidates.includes(`${resources}/codex`));
+    assert.ok(candidates.includes(`${resources}/codex-cli/CodexCLI.app/Contents/MacOS/codex`));
+  }
 });
 
 test("Windows discovers the standalone Codex CLI before its PATH entry is available", (t) => {

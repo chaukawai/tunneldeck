@@ -20,5 +20,10 @@ contextBridge.exposeInMainWorld("tunnelDeck", {
   disableUpdaterProxy: () => ipcRenderer.invoke("app:disable-updater-proxy"),
   openLogs: () => ipcRenderer.invoke("runtime:open-logs"),
   checkForUpdates: () => ipcRenderer.invoke("update:check"),
-  openUpdateDownload: () => ipcRenderer.invoke("update:open-download")
+  setUpdateLink: (url) => ipcRenderer.invoke("update:set-link", url),
+  restoreUpdateDefault: () => ipcRenderer.invoke("update:restore-default"),
+  openUpdateDownload: () => ipcRenderer.invoke("update:open-download"),
+  installUpdate: () => ipcRenderer.invoke("update:install"),
+  openUpdateInstaller: () => ipcRenderer.invoke("update:open-installer"),
+  openUpdateInBrowser: () => ipcRenderer.invoke("update:open-browser")
 });

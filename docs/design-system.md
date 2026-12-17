@@ -143,7 +143,14 @@ The route rail is TunnelDeck’s identifying element.
 - Show available updates as a compact Amber operational notice after the route controls.
 - State the target version and release notes, with one `Download update` action.
 - A failed background check stays silent; a user-requested check returns actionable feedback.
-- Never replace unsigned executable code silently. Open the validated HTTPS release download until signed automatic installation is available.
+- Keep the installed version and `Check for updates` in the sidebar. Offer a manual Google Drive file link and a way to restore a configured default.
+- Show download progress without blocking route controls. After verifying the signed release and installer hash, offer `Update & restart` and require explicit confirmation in a native dialog. Keep cancellation safe and preserve the verified download.
+- Explain active routing restrictions beside the install action. Require users to stop Windows routing or restore updater settings themselves. Disable conflicting controls during installation and announce the restart through the loading overlay.
+- Show installation failures beside the verified update. Offer `Open installer` for project builds and recoverable installation failures only.
+- For manual installation on Mac, keep the full instructions visible beside `Open installer`. Explain how to quit, drag TunnelDeck into Applications, choose Replace and reopen. Keep the user's current app running until they quit it.
+- After installing a verified, ad-hoc signed Mac update, show `Before you open TunnelDeck` before the first launch attempt. Explain that `Done` keeps the app and `Move to Trash` removes it. Wait for the user to choose `Open TunnelDeck` or `Restore Previous Version`.
+- If macOS blocks the launch, wait for the user to dismiss the system warning. On a confirmed Gatekeeper denial, explain when to use `Open Anyway` and offer `Open Privacy & Security` and `Restore Previous Version`. Only open Settings after the user chooses it and the reminder closes. Leave system approval to the user. Never time out the decision or roll back on a timer.
+- Offer a validated Google Drive browser link for a transport failure. Do not offer a fallback when signature or integrity validation fails.
 
 ### Loading overlay
 

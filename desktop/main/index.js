@@ -1,4 +1,5 @@
 const path = require("node:path");
+const { createPublicKey } = require("node:crypto");
 const fs = require("node:fs");
 const { app, BrowserWindow, dialog, ipcMain, session, shell } = require("electron");
 const { ConfigStore } = require("./services/config-store");
@@ -11,6 +12,7 @@ const { registeredApps, routedInstallerFor, builtInUpdaterFor, launch, isRunning
 const { RoutedInstallerService } = require("./services/routed-installer-service");
 const { UpdaterProxyService } = require("./services/updater-proxy-service");
 const { UpdateService } = require("./services/update-service");
+const { checkUpdateSafety, completeUpdate } = require("./services/self-update");
 
 const projectRoot = path.resolve(__dirname, "..", "..");
 if (process.env.TUNNELDECK_USER_DATA_DIR) {
@@ -30,19 +32,42 @@ let updaterProxyService;
 let selectedApp = null;
 let selectedProfileId = null;
 let quittingAfterProxyRestore = false;
+let activeActions = 0;
+let startupChecked = false;
 
-function updateManifestUrl() {
-  if (process.env.TUNNELDECK_UPDATE_MANIFEST_URL) {
-    return process.env.TUNNELDECK_UPDATE_MANIFEST_URL.trim();
+function preventExitDuringUpdate(event) {
+  if (updateService?.opening && !updateService.quittingForUpdate) event.preventDefault();
+}
+
+async function acknowledgeUpdate() {
+  if (!app.isPackaged || startupChecked) return;
+  startupChecked = true;
+  const installed = await completeUpdate(app.getPath("userData"), app.getVersion(),
+    (version) => updateService.noteIncompleteUpdate(version)).catch(() => false);
+  if (installed === false && window && !window.isDestroyed()) {
+    const { manualSteps } = updateService.status();
+    await dialog.showMessageBox(window, {
+      type: "warning",
+      title: "Update incomplete",
+      message: `TunnelDeck is still running version ${app.getVersion()}.`,
+      detail: manualSteps
+        ? `The automatic update did not finish. Choose Check for updates and download again if needed.\n\n${manualSteps}`
+        : "The previous installation did not finish. Check for updates to try again, or ask your administrator for the installer.",
+      buttons: ["Keep using this version"]
+    });
   }
+}
+
+function updateConfig() {
   const configPath = app.isPackaged
     ? path.join(process.resourcesPath, "update-config.json")
     : path.join(projectRoot, ".build", "desktop", "update-config.json");
   try {
-    const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
-    return typeof config.manifestUrl === "string" ? config.manifestUrl.trim() : "";
+    const { manifestUrl, publicKey } = JSON.parse(fs.readFileSync(configPath, "utf8"));
+    if (!publicKey || createPublicKey(publicKey).asymmetricKeyType !== "ed25519") return {};
+    return { manifestUrl: process.env.TUNNELDECK_UPDATE_MANIFEST_URL || manifestUrl, publicKey };
   } catch {
-    return "";
+    return {};
   }
 }
 
@@ -62,6 +87,8 @@ function createWindow() {
       sandbox: true
     }
   });
+  window.on("close", preventExitDuringUpdate);
+  window.webContents.once("did-finish-load", () => acknowledgeUpdate().catch(() => {}));
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", (event) => event.preventDefault());
   if (!app.isPackaged && process.env.TUNNELDECK_CAPTURE_PATH) {
@@ -111,6 +138,7 @@ async function getState() {
   return {
     platform: process.platform,
     runtimeMode: app.isPackaged ? "installed" : "project",
+    testBuild: require("../../package.json").testBuild,
     profiles,
     selectedProfileId,
     registeredApps: apps,
@@ -152,7 +180,8 @@ app.whenReady().then(async () => {
   });
   updateService = new UpdateService({
     currentVersion: app.getVersion(),
-    manifestUrl: updateManifestUrl(),
+    ...updateConfig(),
+    userDataPath: app.getPath("userData"),
     platform: process.platform
   });
   const installerSession = session.fromPartition("tunneldeck-routed-installer", { cache: false });
@@ -199,6 +228,7 @@ app.on("window-all-closed", () => {
 });
 
 app.on("before-quit", (event) => {
+  if (updateService?.opening && !updateService.quittingForUpdate) return preventExitDuringUpdate(event);
   if (quittingAfterProxyRestore || !wholeDeviceVpn) return;
   // The native VPN must be removed before quitting; a failed removal keeps recovery available.
   if (!wholeDeviceVpn.readState() && !updaterProxyService?.status().active && !wireGuardInstallService?.busy) return;
@@ -231,7 +261,17 @@ function requireInstallationFinished() {
   if (wireGuardInstallService.busy) throw new Error("Wait for WireGuard installation to finish before changing routes.");
 }
 
-ipcMain.handle("profile:select", async (_event, id) => {
+// Keep route mutations and native dialogs out of the confirmed install window.
+// Status polling and background downloads can continue during ordinary actions.
+function registerAction(channel, handler) {
+  ipcMain.handle(channel, async (...args) => {
+    if (updateService.opening) throw new Error("Wait for the TunnelDeck update to finish.");
+    activeActions++;
+    try { return await handler(...args); } finally { activeActions--; }
+  });
+}
+
+registerAction("profile:select", async (_event, id) => {
   if (typeof id !== "string" || !configStore.load().some((profile) => profile.id === id)) {
     throw new Error("The selected VPN profile is unavailable.");
   }
@@ -239,7 +279,7 @@ ipcMain.handle("profile:select", async (_event, id) => {
   return getState();
 });
 
-ipcMain.handle("profile:switch", async (_event, id) => {
+registerAction("profile:switch", async (_event, id) => {
   requireInstallationFinished();
   const profile = configStore.load().find((item) => item.id === id);
   if (!profile) throw new Error("The selected VPN profile is unavailable.");
@@ -251,7 +291,7 @@ ipcMain.handle("profile:switch", async (_event, id) => {
   return { ...(await getState()), notice: `Tunnel switched to ${profile.label}.` };
 });
 
-ipcMain.handle("profile:import", async () => {
+registerAction("profile:import", async () => {
   const result = await dialog.showOpenDialog(window, {
     title: "Import WireGuard config",
     properties: ["openFile"],
@@ -264,7 +304,7 @@ ipcMain.handle("profile:import", async () => {
   return { ...(await getState()), notice: tunnel.running ? "Profile imported. The live route was not changed." : "VPN profile imported." };
 });
 
-ipcMain.handle("profile:delete", async (_event, id) => {
+registerAction("profile:delete", async (_event, id) => {
   if (typeof id !== "string") throw new Error("The selected VPN profile is unavailable.");
   const tunnel = await routingService.status();
   if (tunnel.running && tunnel.profileId === id) {
@@ -275,7 +315,7 @@ ipcMain.handle("profile:delete", async (_event, id) => {
   return getState();
 });
 
-ipcMain.handle("tunnel:start", async () => {
+registerAction("tunnel:start", async () => {
   requireInstallationFinished();
   const profile = configStore.load().find((item) => item.id === selectedProfileId);
   if (!profile) throw new Error("Import and select a WireGuard config first.");
@@ -283,14 +323,14 @@ ipcMain.handle("tunnel:start", async () => {
   return getState();
 });
 
-ipcMain.handle("tunnel:stop", async () => {
+registerAction("tunnel:stop", async () => {
   requireInstallationFinished();
   if (updaterProxyService.status().active) await updaterProxyService.stop();
   await routingService.stop();
   return getState();
 });
 
-ipcMain.handle("routing:set-mode", async (_event, mode) => {
+registerAction("routing:set-mode", async (_event, mode) => {
   requireInstallationFinished();
   if (!["app-only", "whole-device"].includes(mode)) throw new Error("Choose App only or Whole device.");
   const current = await routingService.status();
@@ -319,7 +359,7 @@ ipcMain.handle("routing:set-mode", async (_event, mode) => {
   };
 });
 
-ipcMain.handle("routing:install-wireguard", async () => {
+registerAction("routing:install-wireguard", async () => {
   if (routingService.busy) throw new Error("Wait for the route change to finish before installing WireGuard.");
   const result = await wireGuardInstallService.install();
   return {
@@ -332,13 +372,13 @@ ipcMain.handle("routing:install-wireguard", async () => {
   };
 });
 
-ipcMain.handle("app:select-registered", async (_event, id) => {
+registerAction("app:select-registered", async (_event, id) => {
   if (typeof id !== "string") throw new Error("The selected application is unavailable.");
   selectedApp = registeredApps().find((candidate) => candidate.id === id) || selectedApp;
   return getState();
 });
 
-ipcMain.handle("app:select-custom", async () => {
+registerAction("app:select-custom", async () => {
   const filters = process.platform === "darwin"
     ? [{ name: "macOS applications", extensions: ["app"] }]
     : [{ name: "Windows applications", extensions: ["exe"] }];
@@ -353,20 +393,20 @@ ipcMain.handle("app:select-custom", async () => {
   return getState();
 });
 
-ipcMain.handle("app:select-custom-saved", async (_event, id) => {
+registerAction("app:select-custom-saved", async (_event, id) => {
   if (typeof id !== "string") throw new Error("The selected application is unavailable.");
   selectedApp = appStore.load().find((candidate) => candidate.id === id) || selectedApp;
   return getState();
 });
 
-ipcMain.handle("app:remove-custom", async (_event, id) => {
+registerAction("app:remove-custom", async (_event, id) => {
   if (typeof id !== "string") throw new Error("The selected application is unavailable.");
   appStore.remove(id);
   if (selectedApp?.id === id) selectedApp = null;
   return getState();
 });
 
-ipcMain.handle("app:launch", async () => {
+registerAction("app:launch", async () => {
   const tunnel = await routingService.status();
   if (!tunnel.healthy) throw new Error("Start a healthy tunnel before launching the selected app.");
   if (!selectedApp) throw new Error("Select an application first.");
@@ -414,7 +454,7 @@ ipcMain.handle("app:launch", async () => {
   };
 });
 
-ipcMain.handle("app:download-routed-installer", async () => {
+registerAction("app:download-routed-installer", async () => {
   if (!selectedApp) throw new Error("Select an application first.");
   const installer = routedInstallerFor(selectedApp);
   if (!installer) {
@@ -442,7 +482,7 @@ ipcMain.handle("app:download-routed-installer", async () => {
   };
 });
 
-ipcMain.handle("app:enable-updater-proxy", async () => {
+registerAction("app:enable-updater-proxy", async () => {
   if (!selectedApp) throw new Error("Select an application first.");
   const updater = builtInUpdaterFor(selectedApp);
   if (!updater) throw new Error(`Built-in updater mode is unavailable for ${selectedApp.displayName}.`);
@@ -467,7 +507,7 @@ ipcMain.handle("app:enable-updater-proxy", async () => {
   };
 });
 
-ipcMain.handle("app:disable-updater-proxy", async () => {
+registerAction("app:disable-updater-proxy", async () => {
   await updaterProxyService.stop();
   return { ...(await getState()), notice: "Original macOS network settings restored." };
 });
@@ -478,24 +518,83 @@ ipcMain.handle("runtime:open-logs", async () => {
   await shell.openPath(logPath);
 });
 
-ipcMain.handle("update:check", async () => {
-  if (!updateService.status().configured) {
-    throw new Error("Updates are not configured in this build.");
-  }
-  const update = await updateService.check();
+function updateNotice(update) {
   return {
-    ...(await getState()),
+    update,
     notice: update.available
       ? `TunnelDeck ${update.latestVersion} is available.`
       : `TunnelDeck ${update.currentVersion} is up to date.`
   };
+}
+
+ipcMain.handle("update:check", async () => {
+  if (!updateService.status().configured) throw new Error("Set the Google Drive link for latest.json first.");
+  return updateNotice(await updateService.check());
 });
 
+ipcMain.handle("update:set-link", async (_event, url) => updateNotice(await updateService.setLink(url)));
+
+ipcMain.handle("update:restore-default", async () => updateNotice(await updateService.restoreDefault()));
+
+async function openDriveDownload() {
+  await shell.openExternal(updateService.browserLink());
+  return { update: updateService.status(), notice: "Google Drive opened in your browser. Check the file before installing." };
+}
+
+ipcMain.handle("update:open-browser", openDriveDownload);
+
 ipcMain.handle("update:open-download", async () => {
-  const update = updateService.status();
-  if (!update.available || !update.downloadUrl) {
-    throw new Error("No update download is currently available.");
+  if (!updateService.status().verifiedSource) return openDriveDownload();
+  const update = await updateService.download();
+  return { update, notice: `TunnelDeck ${update.latestVersion} downloaded and verified.` };
+});
+
+async function ensureReadyToUpdate() {
+  if (activeActions) throw new Error("Finish the current action before updating TunnelDeck.");
+  await checkUpdateSafety({ platform: process.platform, routingService, wireGuardInstallService, updaterProxyService });
+}
+
+ipcMain.handle("update:install", async () => {
+  if (!app.isPackaged) throw new Error("Install TunnelDeck before using Update & restart.");
+  const launched = await updateService.install({
+    checkReady: ensureReadyToUpdate,
+    confirm: async (version) => {
+      const { response } = await dialog.showMessageBox(window, {
+        type: "question",
+        title: "Update TunnelDeck",
+        message: `Update to TunnelDeck ${version} and restart?`,
+        detail: "TunnelDeck will close and reopen. Save your work first. Routed applications may lose their connection briefly. Your VPN profiles and settings will be kept.",
+        buttons: ["Cancel", "Update & restart"],
+        defaultId: 0,
+        cancelId: 0
+      });
+      return response === 1;
+    }
+  });
+  if (launched) app.quit();
+  return { update: updateService.status() };
+});
+
+ipcMain.handle("update:open-installer", async () => {
+  const { manualFallback, manualSteps } = updateService.status();
+  if (app.isPackaged && !manualFallback) {
+    throw new Error("Choose Update & restart to install this update.");
   }
-  await shell.openExternal(update.downloadUrl);
-  return { ...(await getState()), notice: "Update download opened in your browser." };
+  const opened = await updateService.openInstaller(async (version) => {
+    await ensureReadyToUpdate();
+    const { response } = await dialog.showMessageBox(window, {
+      type: "question",
+      title: "Install TunnelDeck manually",
+      message: `Open the verified TunnelDeck ${version} installer?`,
+      detail: manualSteps || "Installation may close TunnelDeck and interrupt routed apps. Finish any active work before continuing.",
+      buttons: ["Cancel", "Open installer"],
+      defaultId: 0,
+      cancelId: 0
+    });
+    return response === 1;
+  }, async (file) => {
+    await ensureReadyToUpdate();
+    return shell.openPath(file);
+  });
+  return { update: updateService.status(), notice: opened ? manualSteps || "Follow the installer to finish updating." : "" };
 });
