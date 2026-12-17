@@ -387,7 +387,7 @@ ipcMain.handle("app:launch", async () => {
     });
     return { ...(await getState()), notice: `Codex CLI opened in ${path.basename(result.filePaths[0])}.` };
   }
-  if (isRunning(selectedApp)) {
+  if (!selectedApp.windowsStoreApp && isRunning(selectedApp)) {
     const result = await dialog.showMessageBox(window, {
       type: "warning",
       buttons: ["Cancel", `Restart ${selectedApp.displayName}`],
@@ -407,8 +407,11 @@ ipcMain.handle("app:launch", async () => {
       throw new Error(`${selectedApp.displayName} did not close. Quit it manually, then try again.`);
     }
   }
-  await launch(selectedApp, { routingMode: tunnel.mode });
-  return { ...(await getState()), notice: `${selectedApp.displayName} launched through the shared route.` };
+  const result = await launch(selectedApp, { routingMode: tunnel.mode });
+  return {
+    ...(await getState()),
+    notice: result?.notice || `${selectedApp.displayName} launched through the shared route.`
+  };
 });
 
 ipcMain.handle("app:download-routed-installer", async () => {

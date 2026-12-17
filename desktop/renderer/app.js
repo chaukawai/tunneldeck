@@ -194,8 +194,11 @@ function render(next) {
     const button = document.createElement("button");
     button.className = `app-item ${selectedApp?.id === app.id ? "selected" : ""}`;
     button.disabled = !app.path;
+    const appStatus = app.path
+      ? app.launchMode === "cli" ? "Auto-detected" : app.compatibilityLabel
+      : app.launchMode === "cli" ? "Not detected" : "Not installed";
     button.setAttribute("aria-label", app.path
-      ? `Select ${app.displayName}, ${app.launchMode === "cli" ? "automatically detected" : "verified route"}`
+      ? `Select ${app.displayName}, ${appStatus}`
       : `${app.displayName}, not detected`);
     const icon = document.createElement("i");
     icon.textContent = app.launchMode === "cli" ? ">_" : "⌘";
@@ -203,9 +206,7 @@ function render(next) {
     const name = document.createElement("b");
     name.textContent = app.displayName;
     const label = document.createElement("small");
-    label.textContent = app.path
-      ? app.launchMode === "cli" ? "Auto-detected" : "Verified route"
-      : app.launchMode === "cli" ? "Not detected" : "Not installed";
+    label.textContent = appStatus;
     copy.append(name, label);
     button.append(icon, copy);
     button.addEventListener("click", () => perform("Selecting application…", () => window.tunnelDeck.selectRegisteredApp(app.id)));
@@ -260,7 +261,7 @@ function render(next) {
     : selectedApp ? `Launch ${selectedApp.displayName}` : "Launch selected app";
   elements.launchAction.querySelector("span").textContent = cliSelected
     ? "Choose a project folder"
-    : wholeDevice ? "Use the whole-device VPN" : "Add to the shared route";
+    : wholeDevice ? "Use the whole-device VPN" : selectedApp?.launchHint || "Add to the shared route";
   elements.launchAction.disabled = busy || !live || !selectedApp?.path;
   elements.tunnelAction.disabled = busy || installingWireGuard || state.tunnel.busy || legacy || (!state.tunnel.running && (!profile || (wholeDevice && !wholeDeviceStatus.available)));
   elements.profileAction.disabled = busy;
@@ -322,7 +323,8 @@ async function perform(message, action) {
   } catch (error) {
     busy = false;
     elements.loading.hidden = true;
-    setActivity("Action failed", error.message || String(error), true, ERROR_PIN_MS);
+    const message = (error.message || String(error)).replace(/^Error invoking remote method 'app:launch': (?:Error: )?/, "");
+    setActivity("Action failed", message, true, ERROR_PIN_MS);
     try { render(await window.tunnelDeck.getState()); } catch { if (state) render(state); }
   } finally {
     document.querySelector(".sidebar").inert = Boolean(state?.wireGuardInstall?.busy);

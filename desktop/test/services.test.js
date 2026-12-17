@@ -179,6 +179,20 @@ test("Codex CLI is auto-detected from the process path", (t) => {
   }), executablePath);
 });
 
+test("Windows discovers the standalone Codex CLI before its PATH entry is available", (t) => {
+  const root = temporaryDirectory(t);
+  const executablePath = path.join(root, "Programs", "OpenAI", "Codex", "bin", "codex.exe");
+  fs.mkdirSync(path.dirname(executablePath), { recursive: true });
+  fs.writeFileSync(executablePath, "cli");
+
+  assert.equal(detectCodexCli({
+    platform: "win32",
+    environment: { LOCALAPPDATA: root, PATH: "" },
+    homeDirectory: path.join(root, "empty-home"),
+    storeCodexRoot: root
+  }), executablePath);
+});
+
 test("Codex CLI appears as a verified registered integration", (t) => {
   const root = temporaryDirectory(t);
   const executablePath = path.join(root, process.platform === "win32" ? "codex.cmd" : "codex");
@@ -290,8 +304,11 @@ test("Microsoft Store Codex desktop and CLI are detected from the package root",
   fs.mkdirSync(path.dirname(desktopPath), { recursive: true });
   fs.mkdirSync(path.dirname(cliPath), { recursive: true });
   fs.writeFileSync(desktopPath, "desktop");
+  fs.writeFileSync(path.join(root, "app", "Codex.exe"), "old stub");
   fs.writeFileSync(cliPath, "cli");
 
+  // Ignore local desktop installations when exercising package fallback.
+  t.mock.method(fs, "existsSync", () => false);
   const apps = registeredApps({
     platform: "win32",
     environment: { PATH: "" },
@@ -299,41 +316,274 @@ test("Microsoft Store Codex desktop and CLI are detected from the package root",
     storeCodexRoot: root
   });
 
-  assert.equal(apps.find((app) => app.id === "registered:codex")?.path, desktopPath);
-  assert.equal(apps.find((app) => app.id === "registered:codex-cli")?.path, cliPath);
+  const desktop = apps.find((app) => app.id === "registered:codex");
+  const cli = apps.find((app) => app.id === "registered:codex-cli");
+  assert.equal(desktop.path, desktopPath);
+  assert.equal(desktop.windowsStoreApp, true);
+  assert.equal(desktop.compatibilityLabel, "Microsoft Store app");
+  assert.match(desktop.launchHint, /No alias detected/);
+  assert.equal(cli.path, cliPath);
+  assert.equal(cli.windowsStoreApp, undefined);
 });
 
-test("Microsoft Store Codex launches directly with proxy settings", async (t) => {
-  const root = temporaryDirectory(t);
-  const desktopPath = path.join(root, "WindowsApps", "OpenAI.Codex_1", "app", "ChatGPT.exe");
-  fs.mkdirSync(path.dirname(desktopPath), { recursive: true });
-  fs.writeFileSync(desktopPath, "desktop");
-  let launched;
-
-  await launch({
+function windowsStoreCodexDescriptor(root) {
+  const desktopPath = path.join(root, "WindowsApps", "OpenAI.Codex_1.0.0.0_x64__2p2nqsd0c76g0", "app", "ChatGPT.exe");
+  return {
     id: "registered:codex",
     displayName: "Codex",
+    kind: "registered",
     launchMode: "desktop",
-    path: desktopPath
-  }, {
+    path: desktopPath,
+    windowsStoreApp: true
+  };
+}
+
+function createWindowsStoreCodexExecutable(desktop) {
+  fs.mkdirSync(path.dirname(desktop.path), { recursive: true });
+  fs.writeFileSync(desktop.path, "desktop");
+}
+
+function windowsStoreCodexAlias(root) {
+  return path.join(root, "Microsoft", "WindowsApps", "chatgpt-desktop.exe");
+}
+
+function mockDesktopAlias(t, root, desktop) {
+  t.mock.method(fs, "readlinkSync", (filePath) => {
+    assert.equal(filePath, windowsStoreCodexAlias(root));
+    return desktop.path;
+  });
+}
+
+function assertWindowsCodexProxy({ args, options }) {
+  assert.deepEqual(args, [
+    "--proxy-server=socks5://127.0.0.1:25344",
+    "--proxy-bypass-list=localhost;127.0.0.1;::1;<local>"
+  ]);
+  assert.equal(options.windowsHide, false);
+  assert.ok(!options.shell);
+  assert.equal(options.env.NODE_USE_ENV_PROXY, "1");
+  assert.equal(options.env.HTTP_PROXY, "http://127.0.0.1:25345");
+  assert.equal(options.env.HTTPS_PROXY, "http://127.0.0.1:25345");
+  assert.equal(options.env.ALL_PROXY, "socks5://127.0.0.1:25344");
+  assert.equal(options.env.NO_PROXY, "localhost,127.0.0.1,::1,.local");
+}
+
+test("Microsoft Store Codex direct App only launch keeps proxy settings", async (t) => {
+  const desktop = windowsStoreCodexDescriptor(temporaryDirectory(t));
+  createWindowsStoreCodexExecutable(desktop);
+  let launched;
+
+  await launch(desktop, {
     platform: "win32",
+    routingMode: "app-only",
+    runningCheck: () => false,
+    environment: {},
     processSpawner: async (command, args, options) => {
       launched = { command, args, options };
     }
   });
 
-  assert.equal(launched.command, desktopPath);
-  assert.deepEqual(launched.args, [
-    "--proxy-server=socks5://127.0.0.1:25344",
-    "--proxy-bypass-list=localhost;127.0.0.1;::1;<local>"
-  ]);
-  assert.equal(launched.options.cwd, path.dirname(desktopPath));
-  assert.equal(launched.options.windowsHide, false);
-  assert.equal(launched.options.env.NODE_USE_ENV_PROXY, "1");
-  assert.equal(launched.options.env.HTTP_PROXY, "http://127.0.0.1:25345");
-  assert.equal(launched.options.env.HTTPS_PROXY, "http://127.0.0.1:25345");
-  assert.equal(launched.options.env.ALL_PROXY, "socks5://127.0.0.1:25344");
-  assert.equal(launched.options.env.NO_PROXY, "localhost,127.0.0.1,::1,.local");
+  assert.equal(launched.command, desktop.path);
+  assert.equal(launched.options.cwd, path.dirname(desktop.path));
+  assertWindowsCodexProxy(launched);
+});
+
+test("App only starts the Store execution alias even when the protected executable is inaccessible", async (t) => {
+  const root = temporaryDirectory(t);
+  const desktop = windowsStoreCodexDescriptor(root);
+  mockDesktopAlias(t, root, desktop);
+  t.mock.method(fs, "existsSync", () => false);
+  const environment = { LOCALAPPDATA: root, PATH: "" };
+  const apps = registeredApps({ platform: "win32", environment, storeCodexRoot: root });
+  const detected = apps.find((app) => app.id === desktop.id);
+  assert.equal(detected.path, desktop.path);
+  assert.equal(detected.windowsStoreApp, true);
+  assert.match(detected.launchHint, /Alias detected.*chatgpt-desktop\.exe/);
+  const launches = [];
+  const originalProxy = process.env.HTTPS_PROXY;
+
+  const result = await launch(detected, {
+    platform: "win32",
+    routingMode: "app-only",
+    runningCheck: () => false,
+    environment,
+    processSpawner: async (command, args, options) => {
+      launches.push({ command, args, options });
+    },
+    processRunner: async () => assert.fail("App only used Windows Store activation")
+  });
+
+  assert.deepEqual(launches.map(({ command }) => command), [windowsStoreCodexAlias(root)]);
+  assert.match(result.notice, /chatgpt-desktop\.exe.*App only/);
+  assert.equal(launches[0].options.cwd, undefined);
+  assertWindowsCodexProxy(launches[0]);
+  assert.equal(process.env.HTTPS_PROXY, originalProxy);
+});
+
+test("App only falls back to the protected executable when Windows cannot start the alias", async (t) => {
+  const root = temporaryDirectory(t);
+  const desktop = windowsStoreCodexDescriptor(root);
+  mockDesktopAlias(t, root, desktop);
+  createWindowsStoreCodexExecutable(desktop);
+  const alias = windowsStoreCodexAlias(root);
+
+  for (const code of ["ENOENT", "EPERM", "EACCES"]) {
+    await t.test(code, async () => {
+      const launches = [];
+      const result = await launch(desktop, {
+        platform: "win32",
+        routingMode: "app-only",
+        runningCheck: () => false,
+        environment: { LOCALAPPDATA: root },
+        processSpawner: async (command, args, options) => {
+          launches.push({ command, args, options });
+          if (command === alias) throw Object.assign(new Error("Alias unavailable"), { code });
+        },
+        processRunner: async () => assert.fail("App only used Windows Store activation")
+      });
+
+      assert.deepEqual(launches.map(({ command }) => command), [alias, desktop.path]);
+      assert.match(result.notice, /ChatGPT\.exe directly/);
+      assert.equal(launches[0].options.cwd, undefined);
+      assert.equal(launches[1].options.cwd, path.dirname(desktop.path));
+      launches.forEach(assertWindowsCodexProxy);
+    });
+  }
+});
+
+test("App only reports how to enable the alias when both Store launches are denied", async (t) => {
+  const root = temporaryDirectory(t);
+  const desktop = windowsStoreCodexDescriptor(root);
+  mockDesktopAlias(t, root, desktop);
+  createWindowsStoreCodexExecutable(desktop);
+  const launches = [];
+
+  await assert.rejects(launch(desktop, {
+    platform: "win32",
+    routingMode: "app-only",
+    runningCheck: () => false,
+    environment: { LOCALAPPDATA: root },
+    processSpawner: async (command) => {
+      launches.push(command);
+      throw Object.assign(new Error("Access denied"), { code: "EPERM" });
+    },
+    processRunner: async () => assert.fail("App only used Windows Store activation")
+  }), (error) => {
+    assert.match(error.message, /chatgpt-desktop\.exe/);
+    assert.doesNotMatch(error.message, /whole device/i);
+    return true;
+  });
+  assert.deepEqual(launches, [windowsStoreCodexAlias(root), desktop.path]);
+});
+
+test("App only propagates other alias launch errors without trying the protected executable", async (t) => {
+  const root = temporaryDirectory(t);
+  const desktop = windowsStoreCodexDescriptor(root);
+  mockDesktopAlias(t, root, desktop);
+  createWindowsStoreCodexExecutable(desktop);
+  const error = Object.assign(new Error("Unexpected I/O error"), { code: "EIO" });
+  const launches = [];
+
+  await assert.rejects(launch(desktop, {
+    platform: "win32",
+    routingMode: "app-only",
+    runningCheck: () => false,
+    environment: { LOCALAPPDATA: root },
+    processSpawner: async (command) => {
+      launches.push(command);
+      throw error;
+    },
+    processRunner: async () => assert.fail("App only used Windows Store activation")
+  }), (actual) => actual === error);
+  assert.deepEqual(launches, [windowsStoreCodexAlias(root)]);
+});
+
+test("App only selects the package GUI alias while ignoring a conflicting user alias and the CLI", async (t) => {
+  const root = temporaryDirectory(t);
+  const desktop = windowsStoreCodexDescriptor(root);
+  const aliasDir = path.join(root, "Microsoft", "WindowsApps", "OpenAI.Codex_2p2nqsd0c76g0");
+  const packageAlias = path.join(aliasDir, "chatgpt-desktop.exe");
+  const cliAlias = path.join(aliasDir, "agent.exe");
+  fs.mkdirSync(aliasDir, { recursive: true });
+  fs.writeFileSync(packageAlias, "");
+  fs.writeFileSync(cliAlias, "");
+  t.mock.method(fs, "readlinkSync", (file) => {
+    if (file === cliAlias) return path.join(path.dirname(desktop.path), "resources", "codex.exe");
+    if (file === packageAlias) return desktop.path;
+    return path.join(root, "OtherPackage", "ChatGPT.exe");
+  });
+  const launched = [];
+  await launch(desktop, {
+    platform: "win32",
+    routingMode: "app-only",
+    environment: { LOCALAPPDATA: root },
+    runningCheck: () => false,
+    processSpawner: async (command) => { launched.push(command); }
+  });
+  assert.deepEqual(launched, [packageAlias]);
+});
+
+test("An older Store desktop without aliases starts directly alongside an unrelated CLI", async (t) => {
+  const root = temporaryDirectory(t);
+  const executable = path.join(root, "app", "Codex.exe");
+  fs.mkdirSync(path.dirname(executable));
+  fs.writeFileSync(executable, "desktop");
+  t.mock.method(fs, "existsSync", () => false);
+  const environment = { LOCALAPPDATA: root, PATH: "" };
+  const apps = registeredApps({ platform: "win32", environment, storeCodexRoot: root });
+  const desktop = apps.find((app) => app.id === "registered:codex");
+  assert.equal(desktop.path, executable);
+  assert.match(desktop.launchHint, /No alias detected/);
+  let launched;
+  const launchOptions = {
+    platform: "win32",
+    routingMode: "app-only",
+    environment,
+    runningCheck: () => true,
+    processRunner: async (_command, args, options) => {
+      assert.match(Buffer.from(args[3], "base64").toString("utf16le"), /Get-Process -Name Codex/);
+      assert.equal(options.env.TUNNELDECK_DESKTOP_IMAGE, executable);
+      return { stdout: "" };
+    },
+    processSpawner: async (command, args, options) => { launched = { command, args, options }; }
+  };
+  await launch(desktop, launchOptions);
+  assert.equal(launched.command, executable);
+  assertWindowsCodexProxy(launched);
+  await assert.rejects(launch(desktop, {
+    ...launchOptions,
+    processRunner: async () => ({ stdout: "running" }),
+    processSpawner: async () => assert.fail("An existing GUI was launched again")
+  }), /Fully quit the desktop app/);
+});
+
+test("Whole device opens the registered Store app without the versioned executable", async (t) => {
+  const desktop = windowsStoreCodexDescriptor(temporaryDirectory(t));
+  let activation;
+
+  await launch(desktop, {
+    platform: "win32",
+    routingMode: "whole-device",
+    processSpawner: async () => assert.fail("Whole device tried to run the Store executable directly"),
+    processRunner: async (command, args, options) => { activation = { command, args, options }; }
+  });
+
+  assert.equal(path.win32.basename(activation.command), "powershell.exe");
+  assert.deepEqual(activation.args.slice(0, 3), ["-NoProfile", "-NonInteractive", "-EncodedCommand"]);
+  const script = Buffer.from(activation.args[3], "base64").toString("utf16le");
+  assert.match(script, /Get-StartApps.*OpenAI\.Codex_2p2nqsd0c76g0!App/);
+  assert.match(script, /Start-Process -FilePath \('shell:AppsFolder\\' \+ \$app\.AppID\)/);
+  assert.equal(activation.options.env, undefined);
+});
+
+test("Whole device reports a failed Store activation and offers the Start menu", async (t) => {
+  const desktop = windowsStoreCodexDescriptor(temporaryDirectory(t));
+
+  await assert.rejects(launch(desktop, {
+    platform: "win32",
+    routingMode: "whole-device",
+    processRunner: async () => { throw new Error("Shell activation failed"); }
+  }), /Windows could not open the Microsoft Store app.*Start menu.*Whole device VPN/);
 });
 
 test("macOS desktop launches enable Node proxy routing for app WebSockets", async (t) => {

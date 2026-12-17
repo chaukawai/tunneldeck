@@ -1,7 +1,12 @@
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { spawn, spawnSync } = require("node:child_process");
+const { execFile, spawn, spawnSync } = require("node:child_process");
+const { promisify } = require("node:util");
+
+const runFile = promisify(execFile);
+const CODEX_PACKAGE_FAMILY = "OpenAI.Codex_2p2nqsd0c76g0";
+const CODEX_STORE_APP_ID = `${CODEX_PACKAGE_FAMILY}!App`;
 
 const desktopCandidates = {
   darwin: {
@@ -12,7 +17,6 @@ const desktopCandidates = {
     codex: [
       path.join(process.env.LOCALAPPDATA || "", "Programs", "Codex", "Codex.exe"),
       path.join(process.env.LOCALAPPDATA || "", "Programs", "OpenAI", "Codex", "Codex.exe"),
-      path.join(process.env.LOCALAPPDATA || "", "Microsoft", "WindowsApps", "Codex.exe"),
       path.join(process.env.ProgramFiles || "", "Codex", "Codex.exe"),
       path.join(process.env["ProgramFiles(x86)"] || "", "Codex", "Codex.exe")
     ],
@@ -86,7 +90,8 @@ function nestedCodexCandidates(homeDirectory, platform) {
 function resolveWindowsStoreCodexRoot({ platform = process.platform, storeCodexRoot } = {}) {
   if (storeCodexRoot) return storeCodexRoot;
   if (platform !== "win32") return null;
-  if (cachedWindowsStoreCodexRoot !== undefined) return cachedWindowsStoreCodexRoot;
+  if (cachedWindowsStoreCodexRoot && fs.existsSync(cachedWindowsStoreCodexRoot)) return cachedWindowsStoreCodexRoot;
+  if (cachedWindowsStoreCodexRoot === null) return null;
 
   const listed = spawnSync("reg", ["query", APPX_PACKAGES_KEY], {
     encoding: "utf8",
@@ -102,7 +107,7 @@ function resolveWindowsStoreCodexRoot({ platform = process.platform, storeCodexR
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter((line) => /\\OpenAI\.Codex_/i.test(line))
-    .sort()
+    .sort((left, right) => left.localeCompare(right, "en", { numeric: true }))
     .reverse();
 
   for (const packageKey of packageKeys) {
@@ -123,10 +128,45 @@ function resolveWindowsStoreCodexRoot({ platform = process.platform, storeCodexR
   return null;
 }
 
-function windowsStoreCodexDesktopPath(options = {}) {
+function windowsStoreCodexAlias(environment = process.env) {
+  const localData = environment.LOCALAPPDATA;
+  if (!localData || !path.isAbsolute(localData)) return null;
+  const directory = path.join(localData, "Microsoft", "WindowsApps");
+  const packageDirectory = path.join(directory, CODEX_PACKAGE_FAMILY);
+  const candidates = [path.join(directory, "chatgpt-desktop.exe")];
+  try {
+    // Package-specific aliases can also exist without a default user alias.
+    for (const name of fs.readdirSync(packageDirectory)) {
+      if (name.toLowerCase().endsWith(".exe")) candidates.push(path.join(packageDirectory, name));
+    }
+  } catch {
+    // The package directory is optional.
+  }
+  for (const alias of candidates) {
+    // AppExecLink may fail stat/exists checks. Match its actual GUI image,
+    // excluding the CLI under resources and other packages' aliases.
+    try {
+      const target = fs.readlinkSync(alias);
+      if (/[\\/]WindowsApps[\\/]OpenAI\.Codex_[^\\/]+__2p2nqsd0c76g0[\\/]app[\\/](ChatGPT|Codex)\.exe$/i.test(target)) {
+        return { alias, target };
+      }
+    } catch {
+      // Ignore unavailable links and regular files.
+    }
+  }
+  return null;
+}
+
+function windowsStoreCodexDesktop(options) {
+  const link = windowsStoreCodexAlias(options.environment);
+  if (link) {
+    return { path: link.target, launchHint: `Alias detected · ${path.basename(link.alias)}` };
+  }
   const root = resolveWindowsStoreCodexRoot(options);
-  // Store package UI process is ChatGPT.exe; app\Codex.exe is a blocked stub.
-  return root ? path.join(root, "app", "ChatGPT.exe") : null;
+  if (!root) return null;
+  // The older GUI was Codex.exe. Newer builds can still ship a stub by that name.
+  const imagePath = ["ChatGPT.exe", "Codex.exe"].map((name) => path.join(root, "app", name)).find(existingFile);
+  return imagePath ? { path: imagePath, launchHint: "No alias detected · Direct launch" } : null;
 }
 
 function windowsStoreCodexCliPath(options = {}) {
@@ -165,51 +205,96 @@ function stageWindowsStoreExecutable(sourcePath, stagingDirectory) {
   return stagedPath;
 }
 
-function translateSpawnError(error, command) {
-  if (error?.code === "EPERM" || error?.code === "EACCES") {
-    return new Error(
-      `Windows blocked launching ${path.basename(command)}. Use Codex CLI or choose a locally executable application build.`
-    );
-  }
-  return error instanceof Error ? error : new Error(String(error));
-}
-
 function spawnDetached(command, args, options = {}) {
   return new Promise((resolve, reject) => {
-    let settled = false;
-    let child;
-    try {
-      child = spawn(command, args, {
-        ...options,
-        detached: true,
-        stdio: "ignore"
-      });
-    } catch (error) {
-      reject(translateSpawnError(error, command));
-      return;
-    }
-    child.once("error", (error) => {
-      if (settled) return;
-      settled = true;
-      reject(translateSpawnError(error, command));
+    const child = spawn(command, args, {
+      ...options,
+      detached: true,
+      stdio: "ignore"
     });
-    child.unref();
-    setImmediate(() => {
-      if (settled) return;
-      settled = true;
+    child.once("error", reject);
+    child.once("spawn", () => {
+      child.unref();
       resolve(child);
     });
   });
 }
 
-function desktopAppCandidates(id, options = {}) {
-  const platform = options.platform || process.platform;
-  const candidates = [...(desktopCandidates[platform]?.[id] || [])];
-  if (platform === "win32" && id === "codex") {
-    const storeDesktop = windowsStoreCodexDesktopPath(options);
-    if (storeDesktop) candidates.push(storeDesktop);
+function runWindowsScript(script, execute = runFile, options = {}) {
+  const systemRoot = process.env.SystemRoot || "C:\\Windows";
+  const powershell = path.win32.join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  const encoded = Buffer.from(script, "utf16le").toString("base64");
+  return execute(powershell, ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], {
+    windowsHide: true,
+    timeout: 10_000,
+    ...options
+  });
+}
+
+async function activateWindowsStoreCodex(execute) {
+  const script = String.raw`
+    $ErrorActionPreference = 'Stop'
+    $app = Get-StartApps | Where-Object AppID -eq '${CODEX_STORE_APP_ID}' | Select-Object -First 1
+    if (-not $app) { exit 1 }
+    Start-Process -FilePath ('shell:AppsFolder\' + $app.AppID)
+  `;
+  try {
+    await runWindowsScript(script, execute);
+    return { notice: "Windows was asked to open the desktop app. The Whole device VPN is connected." };
+  } catch {
+    throw new Error("Windows could not open the Microsoft Store app. Open ChatGPT from the Start menu while the Whole device VPN is connected.");
   }
-  return candidates;
+}
+
+async function storeDesktopRunning(appDescriptor, options) {
+  const running = options.runningCheck || isRunning;
+  if (!running(appDescriptor)) return false;
+  if (path.basename(appDescriptor.path).toLowerCase() !== "codex.exe") return true;
+
+  // Older desktop builds share the CLI's image name. A CLI session alone
+  // shouldn't prevent launching the GUI or be closed by a restart prompt.
+  const script = `
+    $desktop = Get-Process -Name Codex -ErrorAction SilentlyContinue |
+      Where-Object { $_.Path -eq $env:TUNNELDECK_DESKTOP_IMAGE }
+    if ($desktop) { Write-Output 'running' }
+  `;
+  try {
+    const { stdout } = await runWindowsScript(script, options.processRunner, {
+      env: { ...process.env, TUNNELDECK_DESKTOP_IMAGE: appDescriptor.path }
+    });
+    return stdout.trim() === "running";
+  } catch {
+    throw new Error("Windows could not check the desktop process. Quit Codex and retry.");
+  }
+}
+
+async function launchWindowsStoreCodex(appDescriptor, args, env, options) {
+  if (await storeDesktopRunning(appDescriptor, options)) {
+    throw new Error("Fully quit the desktop app, including its system tray icon, then launch it here to apply App only settings.");
+  }
+  const start = options.processSpawner || spawnDetached;
+  const link = windowsStoreCodexAlias(options.environment);
+  const launchOptions = { env, windowsHide: false };
+  const unavailable = ["ENOENT", "EPERM", "EACCES"];
+  if (link) {
+    try {
+      // Use CreateProcess on the registered alias so the app receives both
+      // Chromium switches and the proxy environment for its child processes.
+      await start(link.alias, args, launchOptions);
+      return { notice: `Started ${path.basename(link.alias)} with App only proxy settings.` };
+    } catch (error) {
+      if (!unavailable.includes(error.code)) throw error;
+    }
+  }
+
+  const executable = link?.target || appDescriptor.path;
+  try {
+    await start(executable, args, { ...launchOptions, cwd: path.dirname(executable) });
+    return { notice: `Started ${path.basename(executable)} directly with App only proxy settings.` };
+  } catch (error) {
+    if (!unavailable.includes(error.code)) throw error;
+    throw new Error("Windows blocked launch. Update the desktop app and enable chatgpt-desktop.exe in Windows Settings → App execution aliases.");
+  }
 }
 
 function codexCliCandidates({
@@ -243,6 +328,7 @@ function codexCliCandidates({
       ]
     : platform === "win32"
       ? [
+          ...(environment.LOCALAPPDATA ? [path.join(environment.LOCALAPPDATA, "Programs", "OpenAI", "Codex", "bin", "codex.exe")] : []),
           path.join(environment.APPDATA || "", "npm", "codex.cmd"),
           path.join(environment.LOCALAPPDATA || "", "Programs", "Codex", "codex.exe"),
           path.join(environment.USERPROFILE || homeDirectory, ".local", "bin", "codex.exe"),
@@ -280,16 +366,19 @@ function registeredApps(options = {}) {
   const platform = options.platform || process.platform;
   const platformCandidates = desktopCandidates[platform] || {};
   const apps = [];
-  for (const id of Object.keys(platformCandidates)) {
-    const paths = desktopAppCandidates(id, { ...options, platform });
-    const installedPath = paths.find((candidate) => candidate && fs.existsSync(candidate)) || null;
+  for (const [id, paths] of Object.entries(platformCandidates)) {
+    const installedPath = paths.find((candidate) => fs.existsSync(candidate)) || null;
+    const storeApp = !installedPath && platform === "win32" && id === "codex"
+      ? windowsStoreCodexDesktop({ ...options, platform })
+      : null;
     const appDescriptor = {
       id: `registered:${id}`,
       displayName: id[0].toUpperCase() + id.slice(1),
       kind: "registered",
       launchMode: "desktop",
-      path: installedPath,
-      compatibilityLabel: "Verified route"
+      path: installedPath || storeApp?.path || null,
+      ...(storeApp ? { windowsStoreApp: true, launchHint: storeApp.launchHint } : {}),
+      compatibilityLabel: storeApp ? "Microsoft Store app" : "Verified route"
     };
     const routedInstaller = routedInstallerFor(appDescriptor, { platform });
     if (routedInstaller) appDescriptor.routedInstaller = { ...routedInstaller.presentation };
@@ -407,7 +496,11 @@ async function launchCodexCli(appDescriptor, { workingDirectory, launcherDirecto
 
 async function launch(appDescriptor, options = {}) {
   const platform = options.platform || process.platform;
-  if (!appDescriptor?.path || !fs.existsSync(appDescriptor.path)) {
+  const windowsStoreApp = platform === "win32" && appDescriptor?.id === "registered:codex" && appDescriptor.windowsStoreApp;
+  if (windowsStoreApp && options.routingMode === "whole-device") {
+    return activateWindowsStoreCodex(options.processRunner);
+  }
+  if (!appDescriptor?.path || (!windowsStoreApp && !fs.existsSync(appDescriptor.path))) {
     throw new Error(`${appDescriptor?.displayName || "The selected app"} was not found.`);
   }
   if (appDescriptor.launchMode === "cli") {
@@ -419,6 +512,9 @@ async function launch(appDescriptor, options = {}) {
     "--proxy-bypass-list=localhost;127.0.0.1;::1;<local>"
   ];
   const environment = options.routingMode === "whole-device" ? { ...process.env } : proxyEnvironment();
+  if (windowsStoreApp) {
+    return launchWindowsStoreCodex(appDescriptor, proxyArguments, environment, options);
+  }
 
   let command = appDescriptor.path;
   let args = proxyArguments;
@@ -427,13 +523,12 @@ async function launch(appDescriptor, options = {}) {
     args = ["-na", appDescriptor.path, "--args", ...proxyArguments];
   }
   const processSpawner = options.processSpawner || spawnDetached;
-  await processSpawner(command, args, {
-    env: environment,
-    windowsHide: false,
-    ...(platform === "win32" && isWindowsStorePath(command)
-      ? { cwd: path.dirname(command) }
-      : {})
-  });
+  try {
+    await processSpawner(command, args, { env: environment, windowsHide: false });
+  } catch (error) {
+    if (platform !== "win32" || !["EPERM", "EACCES"].includes(error?.code)) throw error;
+    throw new Error(`Windows blocked launching ${path.basename(command)}. Check that you can open the selected application from Windows.`);
+  }
 }
 
 function isRunning(appDescriptor) {
