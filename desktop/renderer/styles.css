@@ -31,6 +31,9 @@ button { color: inherit; }
 .update-controls button:hover, .dialog-actions button:hover { border-color: var(--steel); }
 #set-update-link:hover { color: var(--text); }
 .update-controls button:disabled, .dialog-actions button:disabled { opacity: .42; cursor: not-allowed; }
+#update-notice { width: 100%; margin-top: 8px; min-height: 32px; padding: 6px 10px; color: var(--amber); background: rgba(255,181,107,.075); border: 1px solid rgba(255,181,107,.32); border-radius: 9px; font-size: 11px; font-weight: 600; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+#update-notice::after { content: "→"; float: right; }
+#update-notice:hover { border-color: var(--amber); }
 #update-feedback { margin: 8px 0 0; font-size: 11px; line-height: 1.45; color: var(--secondary); overflow-wrap: anywhere; }
 #update-feedback.error { color: var(--amber); }
 #update-feedback:empty { display: none; }
@@ -53,6 +56,7 @@ button { color: inherit; }
 .add-app { border-style: dashed; border-color: rgba(103,230,208,.25); color: var(--mint); font-size: 11px; }
 .compatibility { margin: 7px 4px 0; color: var(--steel); font-size: 9px; }
 .telemetry { margin-top: auto; display: grid; gap: 4px; }
+.telemetry span[hidden] { display: none; }
 .telemetry button { justify-self: start; margin-top: 8px; padding: 0; border: 0; background: none; color: var(--mint); font-size: 9px; cursor: pointer; }
 .telemetry button:disabled { opacity: .45; cursor: not-allowed; }
 .workspace { display: flex; flex-direction: column; gap: 22px; padding: 48px 28px 24px; min-width: 0; overflow-y: auto; }
@@ -148,3 +152,63 @@ select { max-width: 190px; min-width: 145px; padding: 0 34px 0 12px; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; } .route-card.live .rail i { left: 50%; } }
 @media (max-width: 980px) { .route-card { grid-template-columns: 130px 1fr 150px 1fr 150px; padding-inline: 16px; } .header-controls { flex-wrap: wrap; justify-content: flex-end; max-width: 390px; } }
 body[data-platform="darwin"] .sidebar { padding-top: 58px; }
+@media (max-height: 700px) {
+  .workspace { padding-block: 28px 12px; gap: 12px; }
+  .route-card { min-height: 154px; padding-block: 12px; }
+  .control-card { min-height: 64px; padding-block: 12px; }
+}
+
+#report-problem { display: flex; align-items: center; gap: 7px; min-height: 32px; padding: 0 10px; margin: 0 0 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); font-size: 11px; font-weight: 600; color: var(--text); }
+#report-problem svg { width: 15px; color: var(--mint); }
+#report-problem:hover, #report-dialog button:hover { border-color: var(--steel); }
+#report-dialog { width: min(480px, calc(100vw - 48px)); max-height: calc(100vh - 48px); padding: 24px; border: 1px solid var(--border); border-radius: 20px; background: var(--deep-water); color: var(--text); }
+#report-dialog::backdrop { background: rgba(5,14,23,.78); }
+#report-heading { font-size: 22px; letter-spacing: -.02em; margin: 0; }
+#report-destination, .report-note, #report-summary, #report-hint { color: var(--secondary); font-size: 11px; line-height: 1.5; }
+#report-destination { margin: 6px 0 18px; font-size: 12px; }
+#report-dialog fieldset { padding: 0; border: 0; margin: 0; min-width: 0; }
+#report-dialog label { display: flex; gap: 8px; align-items: center; font-size: 12px; font-weight: 600; }
+#report-message { display: block; width: 100%; margin: 8px 0 12px; padding: 10px 12px; resize: vertical; min-height: 72px; max-height: 150px; color: var(--text); background: var(--ink); font: inherit; font-size: 13px; line-height: 1.4; border: 1px solid var(--border); border-radius: 10px; }
+#report-message::placeholder { color: var(--secondary); }
+#report-add, #report-images, .report-diagnostics > div { display: flex; align-items: center; gap: 10px; }
+#report-add, #report-preview { border-radius: 9px; min-height: 32px; padding: 0 10px; background: var(--surface); color: var(--mint); border: 1px solid var(--border); font-size: 11px; cursor: pointer; }
+#report-add { width: 100%; min-height: 46px; padding: 0 14px; border: 1px dashed var(--steel); font-weight: 600; }
+#report-add svg { width: 18px; margin-right: -3px; }
+#report-hint { font-weight: 400; }
+#report-count { margin-left: auto; color: var(--secondary); font-variant-numeric: tabular-nums; }
+#report-dialog #report-add:enabled:hover, #report-dialog.dragging #report-add, #report-problem.dragging { border-color: var(--mint); background: rgba(103,230,208,.08); }
+#report-dialog.dragging #report-add, #report-problem.dragging { outline: 2px solid var(--mint); outline-offset: 2px; }
+#report-dialog.dragging #report-hint { color: var(--text); font-weight: 600; }
+#report-dialog #report-add:disabled { opacity: 1; color: var(--secondary); border-color: var(--border); }
+#report-dialog.dragging #report-add:disabled { outline-color: var(--amber); }
+#report-dialog.dragging #report-add:disabled #report-hint { color: var(--amber); }
+#report-images figure { position: relative; margin: 10px 0 0; }
+#report-images img { display: block; width: 112px; height: 68px; object-fit: contain; background: var(--ink); border: 1px solid var(--border); border-radius: 9px; }
+#report-images button { position: absolute; right: 3px; top: 3px; padding: 0; width: 23px; height: 23px; border: 1px solid var(--border); border-radius: 50%; background: var(--ink); font-size: 16px; cursor: pointer; }
+.report-note { margin: 10px 0 14px; }
+.report-diagnostics { padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+#report-include { margin: 0; accent-color: var(--mint); }
+#report-preview { margin-left: auto; background: none; min-height: 26px; }
+#report-log { max-height: 94px; overflow: auto; background: var(--ink); border-radius: 8px; padding: 8px; white-space: pre-wrap; overflow-wrap: anywhere; font: 11px/1.5 ui-monospace, monospace; }
+#report-summary { margin: 5px 0 0; overflow-wrap: anywhere; }
+#report-cancel { margin-right: auto; }
+#report-send, #report-save.primary { background: rgba(69,135,255,.32); border-color: rgba(69,135,255,.58); }
+#report-status { color: var(--mint); font-size: 12px; margin: 12px 0 0; }
+#report-status:empty { display: none; }
+#report-status.error { color: var(--amber); }
+#report-dialog :disabled { cursor: default; opacity: .6; }
+#report-dialog fieldset:disabled :disabled { opacity: 1; }
+@media (max-height: 680px) {
+  #report-dialog { padding: 16px 20px; max-height: calc(100vh - 24px); }
+  #report-dialog .eyebrow { margin-bottom: 5px; }
+  #report-destination, .report-note { margin-block: 6px 10px; }
+  #report-message { margin-block: 6px 8px; min-height: 58px; height: 62px; }
+  #report-log { max-height: 68px; margin-block: 5px; }
+  #report-dialog .dialog-actions { margin-top: 12px; }
+}
+
+.report-now { flex: none; min-height: 32px; margin-top: 8px; padding: 0 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); color: var(--mint); font-size: 11px; font-weight: 600; cursor: pointer; }
+.report-now:hover { border-color: var(--mint); }
+.activity .report-now { margin: 0 0 0 auto; align-self: center; }
+.activity > div { overflow-wrap: anywhere; }
+.activity:not(.error) .report-now, #update-feedback:not(.error) + .report-now, #update-feedback:empty + .report-now, #update-error:empty + .report-now { display: none; }

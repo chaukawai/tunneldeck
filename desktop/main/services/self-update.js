@@ -3,15 +3,14 @@ const path = require("node:path");
 
 // NSIS replaces the bundled wireproxy.exe, while a detached macOS proxy can
 // continue running from the previous inode until the user stops the route.
-async function checkUpdateSafety({ platform, routingService, wireGuardInstallService, updaterProxyService }) {
+async function checkUpdateSafety({ platform, routingService, wireGuardInstallService }) {
   if (wireGuardInstallService.busy) throw new Error("Wait for WireGuard installation to finish before updating.");
   if (routingService.busy) throw new Error("Wait for the route change to finish before updating.");
-  if (updaterProxyService.status().active) throw new Error("Choose Restore network before updating TunnelDeck.");
   const route = await routingService.status();
   if (route.busy) throw new Error("Wait for the route change to finish before updating.");
   if (route.wholeDevice.running) throw new Error("Stop the whole-device VPN before updating TunnelDeck.");
+  if (route.wholeDevice.queryFailed) throw new Error("Check the system VPN status before updating TunnelDeck.");
   if (platform === "win32") {
-    if (route.wholeDevice.queryFailed) throw new Error("Check the Windows VPN status before updating TunnelDeck.");
     if (route.running) throw new Error("Stop the shared tunnel before updating TunnelDeck on Windows.");
   }
 }

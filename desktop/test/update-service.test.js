@@ -53,6 +53,28 @@ function fixture(t, platform = "darwin") {
   return { build, data, feed, calls, userDataPath, dir: path.join(userDataPath, "runtime", "updates") };
 }
 
+for (const platform of ["darwin", "win32"]) {
+  test(`${platform} background checks announce only verified newer releases and never fetch installers`, async (t) => {
+    const { build, calls, feed, data } = fixture(t, platform);
+    const service = build();
+    for (const version of ["0.3.1", "0.3.2"]) {
+      feed.default = () => Response.json(signed({ version }));
+      assert.equal((await service.check()).available, false);
+    }
+    feed.default = () => Response.json({ ...data, version: "0.3.4" });
+    await assert.rejects(service.check(), /signature/);
+    assert.equal(service.status().available, false);
+    feed.default = () => Response.json(signed(data));
+    const update = await service.check();
+    assert.ok(update.available);
+    assert.equal(update.latestVersion, data.version);
+    assert.equal(update.notes, data.releaseNotes);
+    assert.equal(update.downloadUrl, (platform === "darwin" ? data.mac : data.windows).url);
+    assert.equal(update.ready, false);
+    assert.deepEqual(calls, Array(4).fill("default"));
+  });
+}
+
 test("Default link needs no input, persists a verified override and restores the default", async (t) => {
   const { build, calls, feed } = fixture(t);
   const service = build();
@@ -332,11 +354,10 @@ test("Windows keeps its installation flow after an incomplete update", async (t)
   assert.equal(update.manualFallback, false);
 });
 
-test("Update safety prevents interruption of the Windows proxy, native VPN, route changes and updater mode", async () => {
-  const guard = (platform, { active = false, busy = false, installing = false, running = false, wholeDevice = {} } = {}) =>
+test("Update safety prevents interruption of the Windows proxy, native VPN and route changes", async () => {
+  const guard = (platform, { busy = false, installing = false, running = false, wholeDevice = {} } = {}) =>
     checkUpdateSafety({
       platform,
-      updaterProxyService: { status: () => ({ active }) },
       wireGuardInstallService: { busy: installing },
       routingService: { busy, status: async () => ({ running, wholeDevice }) }
     });
@@ -345,7 +366,8 @@ test("Update safety prevents interruption of the Windows proxy, native VPN, rout
   await assert.rejects(guard("win32", { running: true }), /Stop the shared tunnel/);
   await assert.rejects(guard("win32", { wholeDevice: { running: true } }), /whole-device VPN/);
   await assert.rejects(guard("win32", { wholeDevice: { queryFailed: true } }), /VPN status/);
-  await assert.rejects(guard("darwin", { active: true }), /Restore network/);
+  await assert.rejects(guard("darwin", { wholeDevice: { running: true } }), /whole-device VPN/);
+  await assert.rejects(guard("darwin", { wholeDevice: { queryFailed: true } }), /VPN status/);
   await assert.rejects(guard("darwin", { busy: true }), /route change/);
   await assert.rejects(guard("win32", { installing: true }), /WireGuard installation/);
 });

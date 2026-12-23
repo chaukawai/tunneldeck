@@ -1,20 +1,23 @@
 const path = require("node:path");
+const { pathToFileURL } = require("node:url");
 const { createPublicKey } = require("node:crypto");
 const fs = require("node:fs");
-const { app, BrowserWindow, dialog, ipcMain, session, shell } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, nativeImage, session, shell } = require("electron");
+const { ReportService, saveReportZip } = require("./services/report-service");
 const { ConfigStore } = require("./services/config-store");
 const { AppStore } = require("./services/app-store");
 const { TunnelManager } = require("./services/tunnel-manager");
 const { WholeDeviceVpnService } = require("./services/whole-device-vpn-service");
 const { RoutingService } = require("./services/routing-service");
 const { WireGuardInstallService } = require("./services/wireguard-install-service");
-const { registeredApps, routedInstallerFor, builtInUpdaterFor, launch, isRunning, quit } = require("./services/app-launcher");
+const { registeredApps, routedInstallerFor, launch, isRunning, quit } = require("./services/app-launcher");
 const { RoutedInstallerService } = require("./services/routed-installer-service");
-const { UpdaterProxyService } = require("./services/updater-proxy-service");
+const { recoverLegacyProxy } = require("./services/legacy-proxy-recovery");
 const { UpdateService } = require("./services/update-service");
 const { checkUpdateSafety, completeUpdate } = require("./services/self-update");
 
 const projectRoot = path.resolve(__dirname, "..", "..");
+const rendererFile = path.join(__dirname, "..", "renderer", "index.html");
 if (process.env.TUNNELDECK_USER_DATA_DIR) {
   app.setPath("userData", path.resolve(process.env.TUNNELDECK_USER_DATA_DIR));
 }
@@ -27,11 +30,12 @@ let routingService;
 let wholeDeviceVpn;
 let wireGuardInstallService;
 let updateService;
+let reports;
+let reportRoute;
 let routedInstallerService;
-let updaterProxyService;
 let selectedApp = null;
 let selectedProfileId = null;
-let quittingAfterProxyRestore = false;
+let quittingAfterNetworkRestore = false;
 let activeActions = 0;
 let startupChecked = false;
 
@@ -63,9 +67,9 @@ function updateConfig() {
     ? path.join(process.resourcesPath, "update-config.json")
     : path.join(projectRoot, ".build", "desktop", "update-config.json");
   try {
-    const { manifestUrl, publicKey } = JSON.parse(fs.readFileSync(configPath, "utf8"));
+    const { manifestUrl, publicKey, reportUrl } = JSON.parse(fs.readFileSync(configPath, "utf8"));
     if (!publicKey || createPublicKey(publicKey).asymmetricKeyType !== "ed25519") return {};
-    return { manifestUrl: process.env.TUNNELDECK_UPDATE_MANIFEST_URL || manifestUrl, publicKey };
+    return { manifestUrl: process.env.TUNNELDECK_UPDATE_MANIFEST_URL || manifestUrl, publicKey, reportUrl };
   } catch {
     return {};
   }
@@ -104,7 +108,7 @@ function createWindow() {
       if (process.env.TUNNELDECK_EXIT_AFTER_CAPTURE === "1") app.quit();
     });
   }
-  window.loadFile(path.join(__dirname, "..", "renderer", "index.html"));
+  window.loadFile(rendererFile);
 }
 
 if (!hasSingleInstanceLock) {
@@ -123,6 +127,7 @@ async function getState() {
     selectedProfileId = profiles[0]?.id || null;
   }
   const tunnel = await routingService.status();
+  reportRoute = { mode: tunnel.mode, healthy: tunnel.healthy, running: tunnel.running };
   if (tunnel.running && profiles.some((profile) => profile.id === tunnel.profileId)) {
     selectedProfileId = tunnel.profileId;
   }
@@ -146,7 +151,6 @@ async function getState() {
     selectedApp,
     tunnel,
     wireGuardInstall: wireGuardInstallService.status(),
-    updaterProxy: updaterProxyService.status(),
     update: updateService.status()
   };
 }
@@ -178,9 +182,14 @@ app.whenReady().then(async () => {
       return wireguardSession.fetch(url, options);
     }
   });
+  const { reportUrl, ...updates } = updateConfig();
+  reports = new ReportService({
+    userDataPath: app.getPath("userData"), version: app.getVersion(), nativeImage,
+    endpoint: app.isPackaged ? reportUrl : process.env.TUNNELDECK_REPORT_URL || reportUrl
+  });
   updateService = new UpdateService({
     currentVersion: app.getVersion(),
-    ...updateConfig(),
+    ...updates,
     userDataPath: app.getPath("userData"),
     platform: process.platform
   });
@@ -198,23 +207,20 @@ app.whenReady().then(async () => {
       return installerSession.fetch(url, options);
     }
   });
-  updaterProxyService = new UpdaterProxyService({ userDataPath: app.getPath("userData") });
-  let updaterProxyRecoveryError = null;
-  try {
-    await updaterProxyService.initialize();
-  } catch (error) {
-    updaterProxyRecoveryError = error;
-  }
   createWindow();
-  if (updaterProxyRecoveryError) {
-    dialog.showMessageBox(window, {
-      type: "warning",
-      buttons: ["Review in TunnelDeck"],
-      title: "Updater proxy needs recovery",
-      message: "TunnelDeck found temporary updater settings from an earlier session.",
-      detail: `${updaterProxyRecoveryError.message}\nUse Restore network in TunnelDeck before quitting.`
-    }).catch(() => {});
-  }
+  await recoverLegacyProxy(app.getPath("userData"), async () => {
+    const { response } = await dialog.showMessageBox(window, {
+      type: "warning", title: "Restore previous proxy settings",
+      message: "An earlier version of TunnelDeck left a temporary proxy enabled.",
+      detail: "Restore the previous automatic proxy settings for the affected network services? macOS may ask for administrator approval.",
+      buttons: ["Later", "Restore network"], defaultId: 1, cancelId: 0
+    });
+    return response === 1;
+  }).catch(() => dialog.showMessageBox(window, {
+    type: "warning", title: "Check proxy settings", buttons: ["Close"],
+    message: "TunnelDeck could not restore your previous proxy settings.",
+    detail: "Review Automatic Proxy Configuration in macOS Network settings or reopen TunnelDeck to retry."
+  }));
   setTimeout(() => updateService.check().catch(() => {}), 1_500);
   const updateTimer = setInterval(() => updateService.check().catch(() => {}), 24 * 60 * 60 * 1_000);
   updateTimer.unref();
@@ -229,17 +235,16 @@ app.on("window-all-closed", () => {
 
 app.on("before-quit", (event) => {
   if (updateService?.opening && !updateService.quittingForUpdate) return preventExitDuringUpdate(event);
-  if (quittingAfterProxyRestore || !wholeDeviceVpn) return;
+  if (quittingAfterNetworkRestore || !wholeDeviceVpn) return;
   // The native VPN must be removed before quitting; a failed removal keeps recovery available.
-  if (!wholeDeviceVpn.readState() && !updaterProxyService?.status().active && !wireGuardInstallService?.busy) return;
+  if (!routingService?.busy && !wholeDeviceVpn.readState() && !wireGuardInstallService?.busy) return;
   event.preventDefault();
   (async () => {
     if (routingService.busy) throw new Error("Wait for the route change to finish before quitting TunnelDeck.");
     if (wireGuardInstallService?.busy) throw new Error("Wait for WireGuard installation to finish before quitting TunnelDeck.");
-    if (updaterProxyService?.status().active) await updaterProxyService.stop();
     if (wholeDeviceVpn.readState()) await wholeDeviceVpn.stop();
   })().then(() => {
-    quittingAfterProxyRestore = true;
+    quittingAfterNetworkRestore = true;
     app.quit();
   }).catch((error) => {
     if (!window || window.isDestroyed()) createWindow();
@@ -250,12 +255,26 @@ app.on("before-quit", (event) => {
       message: error.message,
       detail: wireGuardInstallService?.busy
         ? "WireGuard installation is still in progress. Keep TunnelDeck open until it finishes."
-        : "TunnelDeck is staying open so you can restore the network. Stop whole-device VPN or restore updater settings before quitting."
+        : "TunnelDeck is staying open so you can restore the network. Stop the whole-device VPN before quitting."
     }).catch(() => {});
   });
 });
 
-ipcMain.handle("state:get", getState);
+function handleRequest(channel, handler) {
+  ipcMain.handle(channel, async (...args) => {
+    const [event] = args;
+    if (!window || window.isDestroyed() || event.sender !== window.webContents ||
+        event.senderFrame !== window.webContents.mainFrame || event.senderFrame.url !== pathToFileURL(rendererFile).href) {
+      throw new Error("Only the TunnelDeck window can perform this action.");
+    }
+    try { return await handler(...args); } catch (error) {
+      reports?.record(channel, error);
+      throw error;
+    }
+  });
+}
+
+handleRequest("state:get", getState);
 
 function requireInstallationFinished() {
   if (wireGuardInstallService.busy) throw new Error("Wait for WireGuard installation to finish before changing routes.");
@@ -264,7 +283,7 @@ function requireInstallationFinished() {
 // Keep route mutations and native dialogs out of the confirmed install window.
 // Status polling and background downloads can continue during ordinary actions.
 function registerAction(channel, handler) {
-  ipcMain.handle(channel, async (...args) => {
+  handleRequest(channel, async (...args) => {
     if (updateService.opening) throw new Error("Wait for the TunnelDeck update to finish.");
     activeActions++;
     try { return await handler(...args); } finally { activeActions--; }
@@ -285,7 +304,6 @@ registerAction("profile:switch", async (_event, id) => {
   if (!profile) throw new Error("The selected VPN profile is unavailable.");
   const current = await routingService.status();
   const previousProfile = configStore.load().find((item) => item.id === current.profileId);
-  if (updaterProxyService.status().active) await updaterProxyService.stop();
   await routingService.switch(profile, previousProfile);
   selectedProfileId = id;
   return { ...(await getState()), notice: `Tunnel switched to ${profile.label}.` };
@@ -325,7 +343,6 @@ registerAction("tunnel:start", async () => {
 
 registerAction("tunnel:stop", async () => {
   requireInstallationFinished();
-  if (updaterProxyService.status().active) await updaterProxyService.stop();
   await routingService.stop();
   return getState();
 });
@@ -343,13 +360,12 @@ registerAction("routing:set-mode", async (_event, mode) => {
       defaultId: 1, cancelId: 0,
       title: "Change routing mode",
       message: mode === "whole-device"
-        ? "Route this PC's internet traffic through the selected VPN?"
+        ? "Route all applications through the selected VPN?"
         : "Return other applications to the usual network?",
-      detail: "The connection will pause briefly. Windows will request administrator approval for whole-device VPN. Reopen any apps previously launched by TunnelDeck so they receive the new routing settings."
+      detail: "The connection will pause briefly. Your system will request administrator approval to change VPN routes and DNS. Reopen any apps previously launched by TunnelDeck so they receive the new routing settings."
     });
     if (result.response === 0) return getState();
   }
-  if (updaterProxyService.status().active) await updaterProxyService.stop();
   await routingService.change(mode, profile);
   return {
     ...(await getState()),
@@ -482,37 +498,29 @@ registerAction("app:download-routed-installer", async () => {
   };
 });
 
-registerAction("app:enable-updater-proxy", async () => {
-  if (!selectedApp) throw new Error("Select an application first.");
-  const updater = builtInUpdaterFor(selectedApp);
-  if (!updater) throw new Error(`Built-in updater mode is unavailable for ${selectedApp.displayName}.`);
-  const tunnel = await tunnelManager.status();
-  if (!tunnel.healthy) throw new Error("Start a healthy tunnel before enabling built-in updater mode.");
-  const profile = configStore.load().find((item) => item.id === tunnel.profileId);
-  const confirmation = await dialog.showMessageBox(window, {
-    type: "warning",
-    buttons: ["Cancel", "Enable for 30 minutes"],
-    defaultId: 1,
-    cancelId: 0,
-    title: `Enable ${selectedApp.displayName} updater mode`,
-    message: `Temporarily route OpenAI update traffic through ${profile?.label || "the live tunnel"}?`,
-    detail: "macOS will request administrator approval. This changes the active network service's automatic proxy settings; other OpenAI apps may also use the tunnel. TunnelDeck saves the original settings and restores them after 30 minutes, when you stop the mode, or before TunnelDeck quits."
+// Reuse the displayed route. Opening a report must not run a network probe.
+registerAction("report:preview", (_event, context) => reports.preview(reportRoute, context));
+
+registerAction("report:save", async (_event, input) => {
+  const payload = reports.prepare(input);
+  const result = await dialog.showSaveDialog(window, {
+    title: "Save problem report",
+    defaultPath: `TunnelDeck-report-${new Date().toISOString().slice(0, 10)}.zip`,
+    filters: [{ name: "ZIP archive", extensions: ["zip"] }]
   });
-  if (confirmation.response === 0) return getState();
-  await updaterProxyService.start(updater.domains);
-  if (selectedApp.path) await shell.openPath(selectedApp.path);
-  return {
-    ...(await getState()),
-    notice: `Updater mode active. In ${selectedApp.displayName}, choose Check for Updates; restore the network when the update finishes.`
-  };
+  if (result.canceled || !result.filePath) return false;
+  try {
+    await saveReportZip(result.filePath, payload);
+    reports.snapshot = null;
+    return true;
+  } catch {
+    throw new Error("Could not save the report. Choose a writable folder and try again.");
+  }
 });
 
-registerAction("app:disable-updater-proxy", async () => {
-  await updaterProxyService.stop();
-  return { ...(await getState()), notice: "Original macOS network settings restored." };
-});
+registerAction("report:send", (_event, input) => reports.send(input));
 
-ipcMain.handle("runtime:open-logs", async () => {
+handleRequest("runtime:open-logs", async () => {
   const logPath = path.join(app.getPath("userData"), "runtime", "log");
   fs.mkdirSync(logPath, { recursive: true });
   await shell.openPath(logPath);
@@ -527,23 +535,23 @@ function updateNotice(update) {
   };
 }
 
-ipcMain.handle("update:check", async () => {
+handleRequest("update:check", async () => {
   if (!updateService.status().configured) throw new Error("Set the Google Drive link for latest.json first.");
   return updateNotice(await updateService.check());
 });
 
-ipcMain.handle("update:set-link", async (_event, url) => updateNotice(await updateService.setLink(url)));
+handleRequest("update:set-link", async (_event, url) => updateNotice(await updateService.setLink(url)));
 
-ipcMain.handle("update:restore-default", async () => updateNotice(await updateService.restoreDefault()));
+handleRequest("update:restore-default", async () => updateNotice(await updateService.restoreDefault()));
 
 async function openDriveDownload() {
   await shell.openExternal(updateService.browserLink());
   return { update: updateService.status(), notice: "Google Drive opened in your browser. Check the file before installing." };
 }
 
-ipcMain.handle("update:open-browser", openDriveDownload);
+handleRequest("update:open-browser", openDriveDownload);
 
-ipcMain.handle("update:open-download", async () => {
+handleRequest("update:open-download", async () => {
   if (!updateService.status().verifiedSource) return openDriveDownload();
   const update = await updateService.download();
   return { update, notice: `TunnelDeck ${update.latestVersion} downloaded and verified.` };
@@ -551,10 +559,10 @@ ipcMain.handle("update:open-download", async () => {
 
 async function ensureReadyToUpdate() {
   if (activeActions) throw new Error("Finish the current action before updating TunnelDeck.");
-  await checkUpdateSafety({ platform: process.platform, routingService, wireGuardInstallService, updaterProxyService });
+  await checkUpdateSafety({ platform: process.platform, routingService, wireGuardInstallService });
 }
 
-ipcMain.handle("update:install", async () => {
+handleRequest("update:install", async () => {
   if (!app.isPackaged) throw new Error("Install TunnelDeck before using Update & restart.");
   const launched = await updateService.install({
     checkReady: ensureReadyToUpdate,
@@ -575,7 +583,7 @@ ipcMain.handle("update:install", async () => {
   return { update: updateService.status() };
 });
 
-ipcMain.handle("update:open-installer", async () => {
+handleRequest("update:open-installer", async () => {
   const { manualFallback, manualSteps } = updateService.status();
   if (app.isPackaged && !manualFallback) {
     throw new Error("Choose Update & restart to install this update.");

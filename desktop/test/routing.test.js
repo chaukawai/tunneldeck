@@ -185,6 +185,20 @@ test("Failed native start restores the previous app route", async (t) => {
   assert.equal((await routing.status()).healthy, true);
 });
 
+test("Uncertain native state prevents starting or restoring a second transport", async (t) => {
+  const { routing, events, profile, wholeDevice } = routingFixture(t);
+  await routing.start(profile);
+  events.length = 0;
+  wholeDevice.start = async () => {
+    wholeDevice.current.queryFailed = true;
+    throw new Error("Lost VPN status");
+  };
+  await assert.rejects(routing.change("whole-device", profile), /Lost VPN status/);
+  await routing.change("app-only");
+  await assert.rejects(routing.start(profile), /status is unavailable/);
+  assert.deepEqual(events, ["whole:prepare", "app:stop"]);
+});
+
 test("Failed native cleanup blocks app-only fallback and preserves actual scope", async (t) => {
   const { routing, events, profile, wholeDevice } = routingFixture(t);
   await routing.start(profile);

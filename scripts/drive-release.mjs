@@ -165,6 +165,18 @@ async function manifest(options, key, output, releases, version, names) {
   console.log(`Upload ${destination} last as a new version of the same Drive file.`);
 }
 
+export async function publisherKey(output, customDir) {
+  const keyDir = path.resolve(customDir || path.join(homedir(), ".tunneldeck", "release-signing"));
+  const keys = await signingDirectory(keyDir, false);
+  if (keys.startsWith(output + path.sep)) throw new Error("Keep signing keys outside the release output.");
+  const key = await signingKey(keys);
+  if (!customDir) {
+    const pinned = createPublicKey(await readFile(path.join(project, "updates", "release-public.pem")));
+    if (!pinned.equals(createPublicKey(key))) throw new Error("This signing key does not match the app's release public key.");
+  }
+  return key;
+}
+
 async function main() {
   const command = process.argv[2];
   if (!Object.hasOwn(commands, command)) throw new Error("Use node scripts/drive-release.mjs init, starter, stage, set-folder or manifest.");
@@ -187,13 +199,7 @@ async function main() {
   }
   const releases = await directory(path.join(output, "releases"), command !== "manifest");
   if (command === "stage") return stage(path.resolve(values.installers), releases, version, names);
-  const keys = await signingDirectory(keyDir, false);
-  if (keys.startsWith(output + path.sep)) throw new Error("Keep signing keys outside the release output.");
-  const key = await signingKey(keys);
-  if (!values["key-dir"]) {
-    const pinned = createPublicKey(await readFile(path.join(project, "updates", "release-public.pem")));
-    if (!pinned.equals(createPublicKey(key))) throw new Error("This signing key does not match the app's release public key.");
-  }
+  const key = await publisherKey(output, values["key-dir"]);
   if (command === "starter") {
     const destination = path.join(output, "latest.json");
     await writeFile(destination, signedJson({ version, releaseNotes: "Initial release" }, key), { flag: "wx" });
@@ -203,7 +209,7 @@ async function main() {
   await manifest(values, key, output, releases, version, names);
 }
 
-main().catch(error => {
+if (import.meta.main) main().catch(error => {
   console.error(error.message);
   process.exitCode = 1;
 });

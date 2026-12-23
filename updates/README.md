@@ -26,7 +26,68 @@ TunnelDeck/
    設定只寫入本機 `.env.local`。如用 CI，設定 `TUNNELDECK_UPDATE_MANIFEST_URL`。打包會將預設連結同公鑰放入 App。分享連結可以由安裝包讀到，請勿放任何私人登入資料。
 4. 想用 **Update & restart**，要先裝一次 0.3.4 或以上版本。0.3.2 同 0.3.3 只會下載同打開安裝程式，最後一步仍要手動完成。有預設 URL 時，撳左上角 **Check for updates** 即可。冇預設 URL 時，第一次撳會要求貼上 `latest.json` 連結。按 **Save and check**，App 驗簽成功先會儲存。之後用旁邊嘅連結圖示換來源。曾覆寫預設值嘅用戶可以撳 **Use default link** 還原。App 亦會喺啟動時同每隔 24 小時檢查。
 
-## 發佈下一版
+## 一鍵發佈
+
+喺發版 Mac 嘅專案根目錄執行。需要本機簽署金鑰、Node.js、已安裝嘅專案依賴同 rclone（可用 `brew install rclone`）。首次設定時，將 `TUNNELDECK_RELEASE_FOLDER_URL` 指向同時包含 `releases` 同 `latest.json` 嘅上層資料夾，將 `TUNNELDECK_UPDATE_MANIFEST_URL` 指向同一個已簽署嘅 `latest.json`。兩條連結可放喺本機 `.env.local`。
+
+### 用部署選單
+
+雙擊 [`menu`](../menu)，揀 **部署管理（Google Drive）…**。亦可以執行 `./menu deploy` 或 `npm run deploy:menu` 直入。視窗會顯示本機版本、實際使用嘅 Node.js 版本同 Drive 授權狀態。首次啟動會用 Xcode Command Line Tools 編譯本機 SwiftUI 視窗，之後會沿用。編譯唔到會退回簡易選單。
+
+選單同 `npm run deploy` 會根據 `package.json` 嘅版本要求自動揀 Node.js 同配對嘅 npm。優先用 NVM 已安裝嘅最新可用 24.x，再檢查 Homebrew、PATH 同其他已安裝版本。只影響今次操作，唔會下載 Node.js 或改全機預設。
+
+| 操作 | 會做咩 |
+| --- | --- |
+| 預演 | 讀取已簽署嘅線上版本，列出目標版本同兩個檔名。有現成安裝檔就會核對。 |
+| 匯入 OAuth JSON | 只儲存所選 Google 電腦版用戶端嘅 ID 同 Secret。匯入後要再登入。 |
+| 轉用 drive.file | 撤銷此帳戶對舊版專用專案嘅授權，再登入同揀選發版項目。 |
+| 登入 Google／檢查連線 | 首次開啟 Google Picker，之後用原有授權核對發版項目同編輯權限。 |
+| 重新授權 | 再次開啟 Google Picker。取消或驗證失敗會保留本機原有嘅指定檔案設定。 |
+| 只打包 | 會讀取線上版本，確認後按需要更新本機版本、執行測試同準備安裝檔。唔會登入或上載。 |
+| 顯示安裝檔 | 核對本機目前版本嘅 DMG 同 EXE，然後用 Finder 打開該版本嘅資料夾。 |
+| 正式發佈 | 填更新內容或留空，確認版本同檔名後一鍵完成測試、打包、上載同發佈。唔需要預先執行其他選項。 |
+
+正式發佈最後一步預設係「取消」。確認前取消會返回選單。只有確認「正式發佈」先會上載安裝檔同更新 `latest.json`。
+
+### Google Drive 指定檔案授權
+
+可以沿用同一個 Google 帳戶。工具只要求 [`drive.file`](https://developers.google.com/workspace/drive/api/guides/api-specific-auth)，可管理用戶揀選同程式建立嘅項目。每次登入同自動續期都會檢查 Google 回傳嘅權限，收到其他範圍會停止操作。
+
+**由舊版轉換**　確認舊用戶端屬於發版專用 Google Cloud 專案，並啟用 [Google Picker API](https://console.cloud.google.com/apis/library/picker.googleapis.com)。喺部署管理按 **轉用 drive.file**，再按 **撤銷並重新登入**。此操作會[撤銷同一帳戶對原專案全部用戶端嘅授權](https://developers.google.com/identity/protocols/oauth2/native-app#tokenrevoke)，保留專用用戶端設定。取消新登入唔會恢復已撤銷嘅授權。舊版共用 rclone 用戶端需要先喺 [Google 帳戶](https://myaccount.google.com/connections) 移除舊授權，確認後移走 `~/.tunneldeck/drive/rclone.conf`，再匯入專用用戶端。
+
+**首次設定**
+
+1. 喺專用 Google Cloud 專案啟用 [Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com) 同 [Google Picker API](https://console.cloud.google.com/apis/library/picker.googleapis.com)。Google Auth Platform 存取範圍只選 `https://www.googleapis.com/auth/drive.file`。公司內部使用可揀 Internal。
+2. 在 [用戶端](https://console.cloud.google.com/auth/clients) 建立 **電腦版應用程式** OAuth 用戶端。下載 JSON，喺部署管理按 **匯入 OAuth JSON…**。已轉換專用用戶端可跳過呢步。
+3. 按 **登入 Google**，用有發版編輯權限嘅帳戶登入。喺 [Google Picker](https://developers.google.com/workspace/drive/picker/guides/desktop-mobile-picker) 同時揀 `releases` 資料夾同原本嘅 `latest.json`，再按 **插入 2 個項目**。登入等候最多五分鐘。工具會比對公開資料夾嘅項目 ID、檔案類型同編輯權限，核對成功先保存授權。
+4. 按 **檢查連線** 可確認自動續期同編輯權限，唔會上載。換帳戶、撤銷授權或改咗發版項目 ID 後可按 **重新授權**。
+
+已匯入嘅用戶端暫存喺 `~/.tunneldeck/drive/desktop-client.json`。成功後，專用 OAuth 用戶端同更新權杖會存喺同一目錄嘅 `drive-file.json`，只有本機擁有者可以讀寫。rclone 只會收到短期存取權杖。請保護本機檔案同下載嘅原始 JSON，唔好上載或分享。
+
+### 用命令列
+
+```bash
+npm run deploy -- --dry-run
+```
+
+預演只會讀公開版本同檢查本機待發佈檔案，唔會登入、改版本、打包、簽署或上載。確認版本後，執行以下正式指令。更新內容可省略，最長 300 字元。
+
+```bash
+npm run deploy -- "支援 macOS 全機 VPN、拖放圖片回報同新版提示"
+```
+
+### 授權同重試
+
+命令列可用 `npm run deploy -- --login` 登入或檢查連線，`npm run deploy -- --reconnect` 會重新開啟 Picker。由舊版專用用戶端轉換可用 `npm run deploy -- --migrate-drive`，會立即撤銷舊專案授權。呢三條指令都唔會發佈。
+
+安裝檔會按版本改名。工具會喺已授權嘅 `releases` 建立版本資料夾及兩個新檔案，同時按固定檔案 ID 更新 `latest.json`，正常升版毋須再次揀選。手動上載嘅舊版本可能唔會出現喺授權清單。工具會同公開資料夾比對目標版本，如發現同名但無權存取嘅版本會停止。
+
+1. 指令會驗證公開清單、核對 Drive 上原有 `latest.json` 嘅檔案 ID，再跑測試。本機版本同線上一樣時會自動升一個修訂版，更新 `package.json` 同 lockfile，唔會建立 Git commit 或 tag。線上版本較新就會停止。
+2. 未打包嘅版本會建立 macOS 通用版同 Windows x64 安裝檔。已有待發佈版本就會核對安裝檔雜湊、程式碼同設定，再沿用已打包檔案。若待發佈版本已過時，可以先執行 `npm version patch --no-git-tag-version` 再發佈。
+3. 只會逐個上載指定版本嘅 DMG 同 EXE。兩個檔案通過匿名下載、大小同 SHA-256 核對後，先會簽署清單，再次核對線上版本，更新原有 `latest.json`，最後讀返公開清單驗簽。工具唔會更改分享權限或同步整個資料夾。
+4. 如有中斷，先預演確認公開版本。若仍然顯示原本版本，修正問題後再執行同一條發佈指令。相同嘅安裝檔可以重用，內容唔同嘅檔案會被拒絕覆寫。如果線上已經係目標版本，毋須再發佈，否則會升多一版。
+
+## 手動發佈下一版
 
 先升級 `package.json` 同 lockfile 嘅版本再打包。以下命令用目前專案版本。唔好用同一版本發佈唔同內容。初次建立嘅測試範例同正式內置預設連結嘅版本應分開存放。
 
@@ -72,7 +133,7 @@ npm run desktop:release -- set-folder --folder-url 'https://drive.google.com/dri
 - **Windows 發佈** 同 Apple 憑證無關。未簽署嘅安裝程式可能觸發 [SmartScreen 或公司安全政策](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)。先喺公司實際使用嘅 Windows 環境確認安裝同重開結果。
 - **macOS** 將 TunnelDeck 安裝喺 `/Applications` 或 `~/Applications`。目的地需要可寫入，亦要同 App 資料喺同一磁碟。更新時會核對 App ID、版本、公鑰同本機程式簽署。新版開到主視窗先清理舊副本。換檔或啟動失敗時會嘗試還原，系統安全檢查繼續有效。直接由 DMG 開啟嘅 App 要先手動安裝。
 - **Windows** 用每位用戶獨立安裝嘅 NSIS 版本。更新前先停止 App only 或 Whole device 連線，等 WireGuard 安裝完成。舊版退出後由 Windows 開啟安裝程式，成功後自動重開。系統安全提示仍然需要用戶處理。
-- **兩個平台** 都會保留用戶資料同自訂更新連結。更新前請完成重要工作，停用臨時 updater mode。每次啟動會核對上次安裝有冇完成。唔支援自動安裝嘅環境可以用 **Open installer** 手動安裝。
+- **兩個平台** 都會保留用戶資料同自訂更新連結。更新前請完成重要工作。每次啟動會核對上次安裝有冇完成。唔支援自動安裝嘅環境可以用 **Open installer** 手動安裝。
 - **驗收** 可喺獨立測試機安裝 0.3.4，再將真正較新嘅版本發佈到測試用 Drive 清單。先按取消確認舊版繼續運作，再確認安裝。重開後核對左上角版本、原有 VPN 設定同 **Check for updates**。測試用清單可用連結圖示設定，完成後撳 **Use default link** 還原。唔好將測試清單覆蓋公司正在使用嘅檔案。
 
 ## 簽署金鑰

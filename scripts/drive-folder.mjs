@@ -14,7 +14,8 @@ export function folderUrl(input) {
   return `${DRIVE}/drive/folders/${id}${keys.length ? "?resourcekey=" + keys[0] : ""}`;
 }
 
-async function listing(url, fetchImpl) {
+export async function listing(url, fetchImpl = globalThis.fetch) {
+  url = folderUrl(url);
   const response = await fetchImpl(url, {
     redirect: "manual", credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(20000)
   });

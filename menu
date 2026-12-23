@@ -12,16 +12,6 @@ if [ "${MENU_KEEP_TERMINAL:-0}" != "1" ] && [ "${TERM_PROGRAM:-}" = "Apple_Termi
   /usr/bin/osascript -e 'tell application "Terminal" to set miniaturized of front window to true' >/dev/null 2>&1 || true
 fi
 
-choice="$(/usr/bin/osascript <<'APPLESCRIPT'
-set choices to {"Run shared desktop app", "Build macOS release", "Build Windows installer", "Build all release packages", "Verify shared desktop code", "Show tunnel status"}
-set selected to choose from list choices with title "TunnelDeck Developer" with prompt "Choose an action:" OK button name "Run" cancel button name "Cancel"
-if selected is false then return ""
-return item 1 of selected
-APPLESCRIPT
-)"
-
-[ -n "$choice" ] || exit 0
-
 show_result() {
   local title="$1"
   local message="$2"
@@ -31,6 +21,38 @@ on run argv
 end run
 APPLESCRIPT
 }
+
+select_runtime() {
+  . "$PROJECT_ROOT/scripts/project-node.sh"
+  if ! use_project_node 2>"$OUTPUT_FILE"; then
+    show_result "無法啟動 Node.js" "$(cat "$OUTPUT_FILE")"
+    exit 1
+  fi
+}
+
+deploy_menu() {
+  cd "$PROJECT_ROOT"
+  select_runtime
+  if ! "$NODE_BINARY" scripts/deploy-menu.mjs >"$OUTPUT_FILE" 2>&1; then
+    show_result "無法開啟部署選單" "Node.js $("$NODE_BINARY" --version) 未能開啟選單。請確認已安裝專案依賴，並檢查 macOS 對話框權限。"
+    exit 1
+  fi
+}
+
+if [ "${1:-}" = "deploy" ]; then
+  deploy_menu
+  exit 0
+fi
+
+choice="$(/usr/bin/osascript <<'APPLESCRIPT'
+set choices to {"Run shared desktop app", "部署管理（Google Drive）…", "Build macOS release", "Build Windows installer", "Build all release packages", "Verify shared desktop code", "Show tunnel status"}
+set selected to choose from list choices with title "TunnelDeck Developer" with prompt "Choose an action:" OK button name "Run" cancel button name "Cancel"
+if selected is false then return ""
+return item 1 of selected
+APPLESCRIPT
+)"
+
+[ -n "$choice" ] || exit 0
 
 summary_from_output() {
   tr '\r' '\n' < "$OUTPUT_FILE" \
@@ -42,6 +64,7 @@ summary_from_output() {
 run_action() {
   local title="$1"
   shift
+  if [ "$title" != "Show tunnel status" ]; then select_runtime; fi
   /usr/bin/osascript -e "display notification \"Running…\" with title \"TunnelDeck Developer\" subtitle \"$title\""
   if "$@" >"$OUTPUT_FILE" 2>&1; then
     local summary
@@ -56,6 +79,9 @@ run_action() {
 }
 
 case "$choice" in
+  "部署管理（Google Drive）…")
+    deploy_menu
+    ;;
   "Run shared desktop app")
     run_action "$choice" "$CLI" desktop
     ;;

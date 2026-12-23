@@ -13,7 +13,6 @@ const {
   launch,
   registeredApps,
   routedInstallerFor,
-  builtInUpdaterFor,
   windowsConsoleLaunchSpec
 } = require("../main/services/app-launcher");
 const {
@@ -28,13 +27,6 @@ const {
   isNewerVersion,
   platformDownload
 } = require("../main/services/update-service");
-const {
-  UpdaterProxyService,
-  createPac,
-  parseAutoProxy,
-  parseNetworkServiceOrder
-} = require("../main/services/updater-proxy-service");
-
 const validConfig = `[Interface]
 PrivateKey = ${"A".repeat(43)}=
 Address = 10.14.0.2/16
@@ -230,81 +222,6 @@ test("Codex desktop exposes safe routed-installer UI metadata on macOS", () => {
   assert.equal(installer.url, "https://persistent.oaistatic.com/codex-app-prod/ChatGPT.dmg");
   assert.equal(routedInstallerFor(integration, { platform: "win32" }), null);
   assert.equal(routedInstallerFor({ ...integration, kind: "custom" }, { platform: "darwin" }), null);
-});
-
-test("Codex desktop exposes built-in updater mode only on macOS", () => {
-  const integration = registeredApps({ platform: "darwin" })
-    .find((app) => app.id === "registered:codex");
-
-  assert.equal(integration.builtInUpdater.actionLabel, "Enable updater mode");
-  const updater = builtInUpdaterFor(integration, { platform: "darwin" });
-  assert.deepEqual(updater.domains, ["chatgpt.com", "openai.com", "oaistatic.com"]);
-  assert.equal(builtInUpdaterFor(integration, { platform: "win32" }), null);
-  assert.equal(builtInUpdaterFor({ ...integration, kind: "custom" }, { platform: "darwin" }), null);
-});
-
-test("Updater proxy parsers and PAC keep unrelated domains direct", () => {
-  const services = parseNetworkServiceOrder(`An asterisk (*) denotes that a network service is disabled.\n(1) Ethernet\n(Hardware Port: Ethernet, Device: en0)\n(2) *Wi-Fi\n(Hardware Port: Wi-Fi, Device: en1)\n`);
-  assert.deepEqual(services, [{ name: "Ethernet", device: "en0" }]);
-  assert.deepEqual(parseAutoProxy("URL: (null)\nEnabled: No\n"), { url: null, enabled: false });
-  assert.deepEqual(parseAutoProxy("URL: http://old.test/proxy.pac\nEnabled: Yes\n"), {
-    url: "http://old.test/proxy.pac",
-    enabled: true
-  });
-  const pac = createPac(["chatgpt.com", "oaistatic.com"], 25345);
-  assert.match(pac, /PROXY 127\.0\.0\.1:25345/);
-  assert.match(pac, /dnsDomainIs\(host, "\.chatgpt\.com"\)/);
-  assert.match(pac, /return "DIRECT"/);
-  assert.doesNotMatch(pac, /example\.com/);
-});
-
-test("UpdaterProxyService snapshots, enables and restores active services", async (t) => {
-  const root = temporaryDirectory(t);
-  const enabled = [];
-  const restored = [];
-  const service = new UpdaterProxyService({
-    userDataPath: root,
-    platform: "darwin",
-    pacPort: 35346,
-    durationMs: 60_000,
-    activeServices: async () => ["Ethernet"],
-    readProxy: async () => ({ url: "http://old.test/proxy.pac", enabled: true }),
-    enableProxy: async (url, names) => enabled.push({ url, names }),
-    restoreProxy: async (snapshots) => restored.push(snapshots)
-  });
-  t.after(() => service.stop().catch(() => {}));
-
-  const active = await service.start(["chatgpt.com", "oaistatic.com"]);
-  assert.equal(active.active, true);
-  assert.deepEqual(active.serviceNames, ["Ethernet"]);
-  assert.deepEqual(enabled, [{ url: "http://127.0.0.1:35346/proxy.pac", names: ["Ethernet"] }]);
-  assert.equal(fs.statSync(path.join(root, "runtime", "updater-proxy.json")).mode & 0o777, 0o600);
-  const response = await fetch("http://127.0.0.1:35346/proxy.pac");
-  assert.equal(response.status, 200);
-  assert.match(await response.text(), /chatgpt\.com/);
-
-  const idle = await service.stop();
-  assert.equal(idle.active, false);
-  assert.deepEqual(restored, [[{ name: "Ethernet", url: "http://old.test/proxy.pac", enabled: true }]]);
-  assert.equal(fs.existsSync(path.join(root, "runtime", "updater-proxy.json")), false);
-});
-
-test("UpdaterProxyService rolls back when macOS rejects activation", async (t) => {
-  const root = temporaryDirectory(t);
-  let restored;
-  const service = new UpdaterProxyService({
-    userDataPath: root,
-    platform: "darwin",
-    pacPort: 35347,
-    activeServices: async () => ["Wi-Fi"],
-    readProxy: async () => ({ url: null, enabled: false }),
-    enableProxy: async () => { throw new Error("authorization cancelled"); },
-    restoreProxy: async (snapshots) => { restored = snapshots; }
-  });
-
-  await assert.rejects(() => service.start(["openai.com"]), /authorization cancelled/);
-  assert.deepEqual(restored, [{ name: "Wi-Fi", url: null, enabled: false }]);
-  assert.equal(service.status().active, false);
 });
 
 test("Microsoft Store Codex desktop and CLI are detected from the package root", (t) => {

@@ -47,20 +47,6 @@ const routedInstallers = {
   }
 };
 
-const builtInUpdaters = {
-  darwin: {
-    "registered:codex": {
-      domains: ["chatgpt.com", "openai.com", "oaistatic.com"],
-      presentation: {
-        title: "Use Codex's built-in updater",
-        message: "Temporarily route OpenAI domains through the live tunnel for built-in updates.",
-        unavailableMessage: "Start a healthy tunnel before enabling built-in updater mode.",
-        actionLabel: "Enable updater mode"
-      }
-    }
-  }
-};
-
 const APPX_PACKAGES_KEY =
   "HKCU\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\Repository\\Packages";
 
@@ -358,13 +344,6 @@ function routedInstallerFor(appDescriptor, { platform = process.platform } = {})
   return routedInstallers[platform]?.[appDescriptor.id] || null;
 }
 
-function builtInUpdaterFor(appDescriptor, { platform = process.platform } = {}) {
-  if (!appDescriptor || appDescriptor.kind !== "registered" || appDescriptor.launchMode !== "desktop") {
-    return null;
-  }
-  return builtInUpdaters[platform]?.[appDescriptor.id] || null;
-}
-
 function registeredApps(options = {}) {
   const platform = options.platform || process.platform;
   const platformCandidates = desktopCandidates[platform] || {};
@@ -385,8 +364,6 @@ function registeredApps(options = {}) {
     };
     const routedInstaller = routedInstallerFor(appDescriptor, { platform });
     if (routedInstaller) appDescriptor.routedInstaller = { ...routedInstaller.presentation };
-    const builtInUpdater = builtInUpdaterFor(appDescriptor, { platform });
-    if (builtInUpdater) appDescriptor.builtInUpdater = { ...builtInUpdater.presentation };
     apps.push(appDescriptor);
     if (id === "codex") {
       apps.push({
@@ -579,7 +556,6 @@ module.exports = {
   windowsConsoleLaunchSpec,
   registeredApps,
   routedInstallerFor,
-  builtInUpdaterFor,
   launch,
   isRunning,
   quit

@@ -39,11 +39,12 @@ class WindowsVpnAdapter {
     const installed = this.platform === "win32" && fs.existsSync(this.binaryPath);
     return {
       supported: this.platform === "win32",
+      automaticInstall: this.platform === "win32",
       installed,
       available: installed && !this.restartRequired,
       restartRequired: this.restartRequired,
       message: this.platform !== "win32"
-        ? "Whole-device VPN is currently available on Windows. App only remains available here."
+        ? "Whole-device VPN is available on macOS and Windows. App only remains available here."
         : this.restartRequired ? "WireGuard is installed. Restart Windows before using whole-device VPN."
         : "Whole-device VPN needs WireGuard. Install it here automatically, then approve the Windows administrator prompt."
     };

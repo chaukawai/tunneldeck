@@ -21,7 +21,7 @@ class RoutingService {
   async status() {
     const [proxy, wholeDevice] = await Promise.all([this.appTunnel.status(), this.wholeDevice.status()]);
     // A service surviving a crash takes precedence over an idle saved preference.
-    const mode = wholeDevice.running ? "whole-device" : this.mode;
+    const mode = wholeDevice.running ? "whole-device" : proxy.running ? "app-only" : this.mode;
     return { ...(mode === "whole-device" ? wholeDevice : proxy), mode, wholeDevice, busy: this.busy };
   }
 
@@ -34,8 +34,8 @@ class RoutingService {
   async start(profile) {
     return this.exclusive(async () => {
       const current = await this.status();
+      if (current.wholeDevice.queryFailed) throw new Error("System VPN status is unavailable. Check WireGuard before changing routes.");
       if (current.mode === "whole-device") {
-        if (current.wholeDevice.queryFailed) throw new Error("Windows VPN status is unavailable. Check WireGuard before changing routes.");
         this.wholeDevice.prepare(profile);
         // Do not run two WireGuard clients with the same provider identity.
         if ((await this.appTunnel.status()).running) await this.appTunnel.stop();
@@ -70,7 +70,7 @@ class RoutingService {
       }
       if (!profile || profile.id !== current.profileId) throw new Error("The active VPN profile is unavailable. Stop the route before changing modes.");
       if (mode === "whole-device") {
-        if (current.wholeDevice.queryFailed) throw new Error("Windows VPN status is unavailable. Check WireGuard before changing routes.");
+        if (current.wholeDevice.queryFailed) throw new Error("System VPN status is unavailable. Check WireGuard before changing routes.");
         this.wholeDevice.prepare(profile);
       }
       return this.replace(current.mode, mode, profile, profile);
@@ -81,6 +81,7 @@ class RoutingService {
     return this.exclusive(async () => {
       const current = await this.status();
       if (current.legacy) throw new Error("Stop the route from the legacy TunnelDeck copy before changing VPN profiles.");
+      if (current.wholeDevice.queryFailed) throw new Error("System VPN status is unavailable. Check WireGuard before changing routes.");
       if (current.mode === "whole-device") this.wholeDevice.prepare(profile);
       return this.replace(current.mode, current.mode, profile, previousProfile);
     });
@@ -95,7 +96,8 @@ class RoutingService {
       await next.start(profile);
     } catch (error) {
       // Never restart the proxy until all system routes have actually been removed.
-      if ((await this.wholeDevice.status()).running) throw error;
+      const vpn = await this.wholeDevice.status();
+      if (vpn.running || vpn.queryFailed) throw error;
       if (previousProfile) {
         try {
           await previous.start(previousProfile);

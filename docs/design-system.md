@@ -110,7 +110,7 @@ The route rail is TunnelDeck’s identifying element.
 - Mark the live profile `In use` with a lock in the delete menu; selecting it must show a dedicated explanatory alert.
 - Changing an idle selection updates readiness state without starting the tunnel.
 - Show `App only` and `Whole device` as a compact routing scope control above the route rail. Pair the selected state with text and `aria-pressed`.
-- Whole device uses the Windows WireGuard adapter and changes the destination to `All applications`. Keep its prerequisites, administrator approval, connection interruption and app restart guidance visible. Unsupported platforms show an explanation, rather than offering a nonfunctional action.
+- Whole device uses macOS `wg-quick` or WireGuard for Windows and changes the destination to `All applications`. On macOS, explain how to install missing Homebrew tools. Show the automatic installer only on Windows. Hide App only proxy ports during whole-device routing. Keep its prerequisites, administrator approval, connection interruption and app restart guidance visible. Unsupported platforms show an explanation, rather than offering a nonfunctional action.
 - Changing an idle scope saves the choice without connecting. Changing a live scope requires confirmation, asynchronous reconnection, accurate health feedback and recovery on failure. Stop the native VPN before restoring App only; do not run both transports concurrently.
 - Keep region selection available while live. Require confirmation, explain the brief interruption, then show loading while the shared tunnel restarts.
 - Preserve the routed-app set across a successful region switch.
@@ -137,15 +137,27 @@ The route rail is TunnelDeck’s identifying element.
 - Errors state what failed and the next corrective action.
 - Never display raw private config contents or private keys.
 
+### Problem reports
+
+- Keep `Report a problem` beside the sidebar diagnostics. Open a keyboard-accessible dialog that preserves the current route.
+- Dropping local images on the sidebar report button opens a draft with thumbnails. Highlight the drop target during file drags, accept files anywhere in the open dialog, show the remaining capacity and keep a keyboard-accessible picker. Never fetch a dragged URL.
+- Show `Report now` beside activity and update errors. Prefill an editable, filtered summary of the specific error selected. Keep manual reports blank. Never send on opening the dialog.
+- Accept plain text, up to three pasted, dropped or selected PNG, JPEG, WebP, GIF, BMP or AVIF images, or both. Show the per-image 12 MB limit, a first-frame notice for animations and thumbnails with individually labelled removal buttons.
+- Rebuild offline images from decoded pixels. Keep JPEG photos as JPEG and store other screenshots as PNG. Never include original filenames or source files.
+- Keep the filtered plain-text log unchecked by default. Include the platform and route summary only in that optional log. Show exactly what it contains in Preview. Never include raw logs or hidden profile data.
+- Always allow ZIP export. Show online submission only when a receiver is configured, describe the destination, and wait for an explicit send action.
+- Preserve the draft on a cancelled save or failed delivery. Distinguish a saved file from a confirmed delivery with a reference number.
+
 ### App updates
 
 - Check in the background without blocking tunnel startup or application launch.
 - Show available updates as a compact Amber operational notice after the route controls.
+- When a newer release is available, show a compact Amber version button below the sidebar update controls. Activating it reveals and focuses the update notice without starting a download. Background checks must preserve scroll position and keyboard focus.
 - State the target version and release notes, with one `Download update` action.
 - A failed background check stays silent; a user-requested check returns actionable feedback.
 - Keep the installed version and `Check for updates` in the sidebar. Offer a manual Google Drive file link and a way to restore a configured default.
-- Show download progress without blocking route controls. After verifying the signed release and installer hash, offer `Update & restart` and require explicit confirmation in a native dialog. Keep cancellation safe and preserve the verified download.
-- Explain active routing restrictions beside the install action. Require users to stop Windows routing or restore updater settings themselves. Disable conflicting controls during installation and announce the restart through the loading overlay.
+- Show a downward download icon and progress without blocking route controls. Change the icon to a check mark when the installer has been verified. After verifying the signed release and installer hash, offer `Update & restart` and require explicit confirmation in a native dialog. Keep cancellation safe and preserve the verified download.
+- Explain active routing restrictions beside the install action. Require users to stop whole-device VPN on either platform or stop App only routing on Windows. Disable conflicting controls during installation and announce the restart through the loading overlay.
 - Show installation failures beside the verified update. Offer `Open installer` for project builds and recoverable installation failures only.
 - For manual installation on Mac, keep the full instructions visible beside `Open installer`. Explain how to quit, drag TunnelDeck into Applications, choose Replace and reopen. Keep the user's current app running until they quit it.
 - After installing a verified, ad-hoc signed Mac update, show `Before you open TunnelDeck` before the first launch attempt. Explain that `Done` keeps the app and `Move to Trash` removes it. Wait for the user to choose `Open TunnelDeck` or `Restore Previous Version`.

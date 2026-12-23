@@ -14,6 +14,7 @@ const elements = {
   transportLabel: document.querySelector("#transport-label"),
   httpProxyLabel: document.querySelector("#http-proxy-label"),
   appEyebrow: document.querySelector("#app-eyebrow"),
+  routeTitle: document.querySelector(".header h1"),
   routeCopy: document.querySelector("#route-copy"),
   profileEyebrow: document.querySelector("#profile-eyebrow"),
   profileName: document.querySelector("#profile-name"),
@@ -28,6 +29,7 @@ const elements = {
   openLogs: document.querySelector("#open-logs"),
   currentVersion: document.querySelector("#current-version"),
   checkUpdates: document.querySelector("#check-updates"),
+  updateNotice: document.querySelector("#update-notice"),
   setUpdateLink: document.querySelector("#set-update-link"),
   updateFeedback: document.querySelector("#update-feedback"),
   updateDialog: document.querySelector("#update-dialog"),
@@ -36,6 +38,7 @@ const elements = {
   updateLink: document.querySelector("#update-link"),
   saveUpdateLink: document.querySelector("#save-update-link"),
   updateBanner: document.querySelector("#update-banner"),
+  updateSymbol: document.querySelector("#update-symbol"),
   updateTitle: document.querySelector("#update-title"),
   updateMessage: document.querySelector("#update-message"),
   updateError: document.querySelector("#update-error"),
@@ -43,10 +46,6 @@ const elements = {
   downloadUpdate: document.querySelector("#download-update"),
   manualUpdate: document.querySelector("#manual-update"),
   browserUpdate: document.querySelector("#browser-update"),
-  appUpdateBanner: document.querySelector("#app-update-banner"),
-  appUpdateTitle: document.querySelector("#app-update-title"),
-  appUpdateMessage: document.querySelector("#app-update-message"),
-  builtInUpdaterAction: document.querySelector("#built-in-updater-action"),
   activity: document.querySelector(".activity"),
   activityTitle: document.querySelector("#activity-title"),
   activityMessage: document.querySelector("#activity-message"),
@@ -59,6 +58,7 @@ const elements = {
   installWireGuard: document.querySelector("#install-wireguard")
 };
 
+const appOnlyTitle = elements.routeTitle.textContent;
 let state;
 let busy = false;
 let pinnedActivity = null;
@@ -74,6 +74,7 @@ function setActivity(title, message, error = false, pinMs = 0) {
   elements.activity.classList.toggle("error", error);
   elements.activityTitle.textContent = title;
   elements.activityMessage.textContent = message;
+  if (error && pinMs > 0) elements.activity.scrollIntoView({ block: "nearest" });
   if (pinMs > 0) {
     pinnedActivity = {
       title,
@@ -84,7 +85,7 @@ function setActivity(title, message, error = false, pinMs = 0) {
   }
 }
 
-function applyDefaultActivity(profile, live, degraded, cliSelected, legacy, updaterProxy, wholeDevice) {
+function applyDefaultActivity(profile, live, degraded, cliSelected, legacy, wholeDevice) {
   if (pinnedActivity) {
     if (Date.now() < pinnedActivity.until) {
       elements.activity.classList.toggle("error", pinnedActivity.error);
@@ -94,12 +95,12 @@ function applyDefaultActivity(profile, live, degraded, cliSelected, legacy, upda
     }
     pinnedActivity = null;
   }
-  if (updaterProxy.active && !live) setActivity("Restore updater settings", "The tunnel is not live. Restore the original macOS network settings now.", true);
-  else if (updaterProxy.active) setActivity("Updater mode active", "OpenAI update traffic is using the tunnel. Restore the network after the built-in update finishes.");
-  else if (degraded) setActivity("Route degraded", wholeDevice
+  if (degraded) setActivity("Route degraded", wholeDevice
     ? "The whole-device VPN is not healthy. Stop it to restore the network, then check your VPN profile."
     : "Wireproxy is running, but one or both local proxy ports are unavailable.", true);
-  else if (live && wholeDevice) setActivity("Whole-device VPN live", "All applications use the VPN, including their update traffic. Switch to App only when finished.");
+  else if (wholeDevice && !live && (!state.tunnel.wholeDevice.available || state.tunnel.wholeDevice.queryFailed)) {
+    setActivity("VPN unavailable", elements.scopeMessage.textContent, true);
+  } else if (live && wholeDevice) setActivity("Whole-device VPN live", "All applications use the VPN, including their update traffic. Switch to App only when finished.");
   else if (live && legacy) setActivity("Legacy route adopted", "TunnelDeck 0.2 is safely reusing the healthy route started by TunnelDeck 0.1.");
   else if (live && cliSelected) setActivity("Route live", "Codex CLI was detected. Open it in a project folder when ready.");
   else if (live) setActivity("Route live", `${profile?.label || "Selected"} tunnel is ready for applications.`);
@@ -110,12 +111,11 @@ function applyDefaultActivity(profile, live, degraded, cliSelected, legacy, upda
 function installPrerequisite() {
   if (state.wireGuardInstall?.busy) return "Wait for WireGuard installation to finish.";
   if (state.tunnel.busy) return "Wait for the route change to finish.";
-  if (state.updaterProxy.active) return "Choose Restore network to exit updater mode before installing.";
   if (state.tunnel.wholeDevice?.running || (state.tunnel.mode === "whole-device" && state.tunnel.running)) {
     return "Stop the whole-device VPN before installing.";
   }
-  if (state.platform === "win32" && state.tunnel.wholeDevice?.queryFailed) {
-    return "Check the Windows VPN status before installing.";
+  if (state.tunnel.wholeDevice?.queryFailed) {
+    return "Check the system VPN status before installing.";
   }
   if (state.platform === "win32" && state.tunnel.running) {
     return "Stop the shared tunnel before installing. Routed apps will disconnect.";
@@ -160,8 +160,10 @@ function renderUpdate(update) {
   elements.restoreUpdateDefault.disabled = disabled;
   elements.restoreUpdateDefault.hidden = !update.hasDefault || !update.customLink;
   elements.updateBanner.hidden = !update.available;
+  elements.updateNotice.hidden = !update.available;
   if (!update.available) return;
 
+  updateText(elements.updateNotice, `v${update.latestVersion} ${update.ready ? "ready to install" : "available"}`);
   const progress = update.progress || 0;
   const fallback = update.browserFallback && !update.ready && !downloading;
   const project = state.runtimeMode === "project";
@@ -177,6 +179,8 @@ function renderUpdate(update) {
     else if (update.manualFallback) message = "Retry the update or open the installer to complete it manually.";
   }
   elements.updateBanner.classList.toggle("manual-install", showSteps);
+  const symbol = update.ready ? "M5 12l4 4L19 6" : "M12 4v12m-5-5 5 5 5-5M5 20h14";
+  if (elements.updateSymbol.getAttribute("d") !== symbol) elements.updateSymbol.setAttribute("d", symbol);
   updateText(elements.updateTitle, showSteps
     ? `Install TunnelDeck ${update.latestVersion} manually`
     : `TunnelDeck ${update.latestVersion} ${update.ready ? "verified" : "available"}`);
@@ -203,7 +207,6 @@ function render(next) {
   const live = state.tunnel.healthy;
   const degraded = state.tunnel.degraded;
   const legacy = state.tunnel.legacy;
-  const updaterProxy = state.updaterProxy;
   const wholeDevice = state.tunnel.mode === "whole-device";
   const wholeDeviceStatus = state.tunnel.wholeDevice;
   const installingWireGuard = Boolean(state.wireGuardInstall?.busy);
@@ -214,15 +217,18 @@ function render(next) {
   const platformName = state.platform === "darwin" ? "macOS" : state.platform === "win32" ? "Windows" : state.platform;
   elements.platform.textContent = state.runtimeMode === "project" ? `${platformName} · project` : platformName;
   elements.originName.textContent = state.platform === "win32" ? "This PC" : "This Mac";
-  elements.originNetwork.textContent = wholeDevice && live ? "VPN routing" : "Usual network";
+  elements.originNetwork.textContent = wholeDevice && degraded ? "Check VPN" : wholeDevice && live ? "VPN routing" : "Usual network";
   elements.transportLabel.textContent = wholeDevice ? "WireGuard · system VPN" : "SOCKS5 · 25344";
   elements.httpProxyLabel.hidden = wholeDevice;
   elements.appEyebrow.textContent = wholeDevice ? "whole device" : selectedApp?.displayName || "selected app";
   elements.destinationIcon.textContent = wholeDevice ? "▣" : cliSelected ? ">_" : "⌘";
   elements.destinationName.textContent = wholeDevice ? "All applications" : selectedApp?.displayName || "Select app";
   elements.compatibility.textContent = wholeDevice ? "Whole-device routing" : selectedApp?.compatibilityLabel || "Compatibility not verified";
+  elements.routeTitle.textContent = wholeDevice ? "Whole-device VPN" : appOnlyTitle;
   elements.routeCopy.textContent = wholeDevice
-    ? live ? "This PC's internet traffic uses the VPN, including application updates." : "Start the VPN to route this PC's internet traffic through the selected profile."
+    ? degraded ? "VPN routing is incomplete. Stop the VPN to restore your usual network."
+      : live ? "All applications use the VPN, including their updates."
+      : "Start the VPN to route internet traffic for all applications through this profile."
     : cliSelected
     ? "Only Codex CLI sessions opened by TunnelDeck receive the private route settings. Everything else stays on the usual network."
     : selectedApp
@@ -233,16 +239,17 @@ function render(next) {
   elements.modeWholeDevice.setAttribute("aria-pressed", String(wholeDevice));
   elements.modeAppOnly.disabled = busy || installingWireGuard || state.tunnel.busy || legacy;
   elements.modeWholeDevice.disabled = busy || installingWireGuard || state.tunnel.busy || legacy || !wholeDeviceStatus.supported;
-  elements.installWireGuard.hidden = !wholeDeviceStatus.supported || wholeDeviceStatus.available || wholeDeviceStatus.restartRequired;
+  elements.installWireGuard.hidden = !wholeDeviceStatus.automaticInstall || wholeDeviceStatus.available || wholeDeviceStatus.restartRequired;
   elements.installWireGuard.disabled = busy || Boolean(state.wireGuardInstall?.busy);
   elements.installWireGuard.textContent = state.wireGuardInstall?.busy ? "Installing WireGuard…" : "Install WireGuard";
-  const scopeUnavailable = !wholeDeviceStatus.supported || !wholeDeviceStatus.available;
+  const scopeUnavailable = !wholeDeviceStatus.available || Boolean(wholeDeviceStatus.queryFailed);
   elements.scope.classList.toggle("unavailable", scopeUnavailable);
   elements.scopeMessage.textContent = legacy
     ? "Stop the legacy TunnelDeck route before changing scope."
+    : wholeDeviceStatus.queryFailed ? "VPN status unavailable. Check WireGuard and refresh the route."
     : scopeUnavailable ? wholeDeviceStatus.message
     : wholeDevice
-      ? "All internet traffic uses WireGuard. Windows asks for administrator approval when connecting or disconnecting."
+      ? `${platformName} may ask for admin approval to change routes and DNS. Reopen apps previously launched here.`
       : "Only apps launched here receive proxy settings. Other apps keep their usual network.";
 
   elements.profileSelect.replaceChildren();
@@ -357,37 +364,13 @@ function render(next) {
     ? "Choose a project folder"
     : wholeDevice ? "Use the whole-device VPN" : selectedApp?.launchHint || "Add to the shared route";
   elements.launchAction.disabled = busy || !live || !selectedApp?.path;
-  elements.tunnelAction.disabled = busy || installingWireGuard || state.tunnel.busy || legacy || (!state.tunnel.running && (!profile || (wholeDevice && !wholeDeviceStatus.available)));
+  elements.tunnelAction.disabled = busy || installingWireGuard || state.tunnel.busy || legacy || (!state.tunnel.running && (!profile || wholeDeviceStatus.queryFailed || (wholeDevice && scopeUnavailable)));
   elements.profileAction.disabled = busy;
   elements.refreshAction.disabled = busy;
   renderUpdate(state.update);
-  const builtInUpdater = selectedApp?.builtInUpdater;
-  elements.appUpdateBanner.hidden = !builtInUpdater && !updaterProxy.active;
-  if (updaterProxy.active) {
-    const restoreMinutes = updaterProxy.expiresAt
-      ? Math.max(1, Math.ceil((updaterProxy.expiresAt - Date.now()) / 60_000))
-      : null;
-    elements.appUpdateTitle.textContent = live ? "Updater mode active" : "Restore updater settings";
-    elements.appUpdateMessage.textContent = live
-      ? `OpenAI domains use the tunnel; all other domains stay direct.${restoreMinutes ? ` Automatic restore in ${restoreMinutes} min.` : ""}`
-      : "The tunnel is not live. Restore the original macOS network settings now.";
-    elements.builtInUpdaterAction.textContent = "Restore network";
-    elements.builtInUpdaterAction.disabled = busy;
-    elements.builtInUpdaterAction.setAttribute("aria-label", "Restore original macOS network settings");
-  } else if (builtInUpdater) {
-    elements.appUpdateTitle.textContent = builtInUpdater.title;
-    elements.appUpdateMessage.textContent = live
-      ? builtInUpdater.message
-      : builtInUpdater.unavailableMessage;
-    elements.builtInUpdaterAction.textContent = builtInUpdater.actionLabel;
-    elements.builtInUpdaterAction.disabled = busy || !live;
-    elements.builtInUpdaterAction.setAttribute(
-      "aria-label",
-      `${builtInUpdater.actionLabel} for ${selectedApp.displayName}`
-    );
-  }
+  elements.refreshAction.querySelector("span").textContent = wholeDevice ? "Check VPN routes and connectivity" : "Read process and proxy health";
   if (!busy) {
-    applyDefaultActivity(profile, live, degraded, cliSelected, legacy, updaterProxy, wholeDevice);
+    applyDefaultActivity(profile, live, degraded, cliSelected, legacy, wholeDevice);
   }
 }
 
@@ -409,7 +392,7 @@ async function perform(message, action) {
   } catch (error) {
     busy = false;
     elements.loading.hidden = true;
-    const message = (error.message || String(error)).replace(/^Error invoking remote method 'app:launch': (?:Error: )?/, "");
+    const message = (error.message || String(error)).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "");
     setActivity("Action failed", message, true, ERROR_PIN_MS);
     try { render(await window.tunnelDeck.getState()); } catch { if (state) render(state); }
   } finally {
@@ -421,8 +404,11 @@ elements.profileSelect.addEventListener("change", () => {
   const id = elements.profileSelect.value;
   const switchingLiveProfile = state?.tunnel.running && state.tunnel.profileId !== id;
   if (switchingLiveProfile) {
+    const interruption = state.tunnel.mode === "whole-device"
+      ? "All applications will be interrupted briefly. Your system may ask for administrator approval."
+      : "Routed apps will be interrupted briefly.";
     const profile = state.profiles.find((item) => item.id === id);
-    if (!confirm(`Switch the live tunnel to ${profile?.label || "this profile"}? Routed apps will be interrupted briefly.`)) {
+    if (!confirm(`Switch the live tunnel to ${profile?.label || "this profile"}? ${interruption}`)) {
       render(state);
       return;
     }
@@ -517,6 +503,11 @@ function showUpdateDialog() {
   elements.updateLink.select();
 }
 
+// A background check must never steal focus or move the route out of view.
+elements.updateNotice.addEventListener("click", () => {
+  elements.updateBanner.scrollIntoView({ block: "nearest" });
+  elements.updateBanner.focus({ preventScroll: true });
+});
 elements.checkUpdates.addEventListener("click", () => {
   if (state.update.configured) return performUpdate("check", window.tunnelDeck.checkForUpdates);
   if (state.update.canConfigure) return showUpdateDialog();
@@ -539,11 +530,6 @@ elements.downloadUpdate.addEventListener("click", () => state.update.ready
   : performUpdate("download", window.tunnelDeck.openUpdateDownload));
 elements.manualUpdate.addEventListener("click", () => performUpdate("installer", window.tunnelDeck.openUpdateInstaller));
 elements.browserUpdate.addEventListener("click", () => performUpdate("browser", window.tunnelDeck.openUpdateInBrowser));
-elements.builtInUpdaterAction.addEventListener("click", () => perform(
-  state?.updaterProxy?.active ? "Restoring network settings…" : "Enabling built-in updater mode…",
-  state?.updaterProxy?.active ? window.tunnelDeck.disableUpdaterProxy : window.tunnelDeck.enableUpdaterProxy
-));
-
 perform("Reading route state…", window.tunnelDeck.getState);
 setInterval(async () => {
   if (busy) return;

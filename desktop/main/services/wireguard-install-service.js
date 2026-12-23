@@ -40,7 +40,7 @@ class WireGuardInstallService {
   async install() {
     if (this.busy) throw new Error("WireGuard installation is already in progress. Wait for it to finish.");
     const availability = this.adapter.availability();
-    if (!availability.supported) throw new Error("Automatic WireGuard installation is available on Windows.");
+    if (!availability.supported || availability.automaticInstall === false) throw new Error("Automatic WireGuard installation is available on Windows.");
     this.busy = true;
     let filePath;
     try {
