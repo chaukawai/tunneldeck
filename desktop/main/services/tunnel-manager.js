@@ -99,9 +99,11 @@ class TunnelManager {
     processRunning,
     portReady,
     listenerPid,
-    processCommand
+    processCommand,
+    beforeStop
   }) {
     this.userDataPath = userDataPath;
+    this.beforeStop = beforeStop;
     this.platform = platform;
     this.processRunningOverride = processRunning;
     this.portReadyOverride = portReady;
@@ -246,6 +248,7 @@ class TunnelManager {
   }
 
   async stop() {
+    await this.beforeStop?.();
     const saved = this.readState();
     const managed = this.processRunning(saved.pid) ? saved : null;
     if (!managed && this.legacyTunnel()) {

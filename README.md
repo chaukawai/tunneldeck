@@ -189,6 +189,14 @@ macOS 開發者亦可喺 Finder 雙擊 `menu`，選擇部署管理、Run、Build
 5. 如要轉 profile，直接用頂部 selector；live 時會先確認，然後短暫重啟 shared tunnel。
 6. 完成後按 `Stop shared tunnel`。
 
+### macOS Skydive（Control computer）
+
+喺 `App only` 揀 Codex 桌面版，啟動 tunnel，然後按 `Route Skydive`，確認範圍同批准 macOS 管理員提示。已經用 TunnelDeck 開咗 Codex 嘅話，重新打開 `Control computer` 再按 `Retry` 即可。呢個選項預設關閉，唔會自行啟動電腦控制或變更螢幕錄製權限。
+
+- 臨時規則將 `chatgpt.com`、`api.openai.com` 同佢哋子網域嘅 HTTP／HTTPS 請求交畀本機代理。其他跟隨 macOS 代理設定嘅程式訪問呢啲網域時亦會受影響。唔會寫入永久網絡偏好設定。
+- TunnelDeck 會檢查兩個網域嘅代理設定，以及一個無關網域有冇保持直連。遇到現有代理衝突會停止設定。顯示啟用代表 macOS 已套用規則，服務授權、即時語音或直接 UDP 連線仍有機會失敗。需要涵蓋呢類流量時可以選用 `Whole device`。
+- 按 `Stop Skydive proxy`、停止或切換 tunnel、轉去全機模式或退出 TunnelDeck 都會移除臨時規則。轉區後需要重新啟用。
+
 ### macOS Whole device
 
 TunnelDeck 會喺 `/opt/homebrew/bin` 或 `/usr/local/bin` 偵測同一套 `wg-quick`、`wg`、`wireguard-go` 同 Bash 4+。單獨安裝 Mac App Store 版 WireGuard 未能提供呢套命令列工具。App only 唔需要安裝呢啲工具。

@@ -8,6 +8,7 @@ const { ConfigStore } = require("./services/config-store");
 const { AppStore } = require("./services/app-store");
 const { TunnelManager } = require("./services/tunnel-manager");
 const { WholeDeviceVpnService } = require("./services/whole-device-vpn-service");
+const { MacCompanionProxy } = require("./services/mac-companion-proxy");
 const { RoutingService } = require("./services/routing-service");
 const { WireGuardInstallService } = require("./services/wireguard-install-service");
 const { registeredApps, routedInstallerFor, launch } = require("./services/app-launcher");
@@ -26,6 +27,7 @@ let window;
 let configStore;
 let appStore;
 let tunnelManager;
+const companionProxy = new MacCompanionProxy();
 let routingService;
 let wholeDeviceVpn;
 let wireGuardInstallService;
@@ -149,6 +151,7 @@ async function getState() {
     registeredApps: apps,
     customApps,
     selectedApp,
+    companionRoute: await companionProxy.status(selectedApp, tunnel),
     tunnel,
     wireGuardInstall: wireGuardInstallService.status(),
     update: updateService.status()
@@ -160,6 +163,7 @@ app.whenReady().then(async () => {
   configStore = new ConfigStore(app.getPath("userData"));
   appStore = new AppStore(app.getPath("userData"));
   tunnelManager = new TunnelManager({
+    beforeStop: () => companionProxy.stop(),
     userDataPath: app.getPath("userData"),
     resourcesPath: process.resourcesPath,
     isPackaged: app.isPackaged,
@@ -237,11 +241,12 @@ app.on("before-quit", (event) => {
   if (updateService?.opening && !updateService.quittingForUpdate) return preventExitDuringUpdate(event);
   if (quittingAfterNetworkRestore || !wholeDeviceVpn) return;
   // The native VPN must be removed before quitting; a failed removal keeps recovery available.
-  if (!routingService?.busy && !wholeDeviceVpn.readState() && !wireGuardInstallService?.busy) return;
+  if (!companionProxy.enabled && !routingService?.busy && !wholeDeviceVpn.readState() && !wireGuardInstallService?.busy) return;
   event.preventDefault();
   (async () => {
     if (routingService.busy) throw new Error("Wait for the route change to finish before quitting TunnelDeck.");
     if (wireGuardInstallService?.busy) throw new Error("Wait for WireGuard installation to finish before quitting TunnelDeck.");
+    await companionProxy.stop();
     if (wholeDeviceVpn.readState()) await wholeDeviceVpn.stop();
   })().then(() => {
     quittingAfterNetworkRestore = true;
@@ -253,7 +258,8 @@ app.on("before-quit", (event) => {
       buttons: ["Keep TunnelDeck open"],
       title: "Restore network settings before quitting",
       message: error.message,
-      detail: wireGuardInstallService?.busy
+      detail: companionProxy.enabled ? "Turn off the temporary proxy before quitting TunnelDeck."
+        : wireGuardInstallService?.busy
         ? "WireGuard installation is still in progress. Keep TunnelDeck open until it finishes."
         : "TunnelDeck is staying open so you can restore the network. Stop the whole-device VPN before quitting."
     }).catch(() => {});
@@ -420,6 +426,30 @@ registerAction("app:remove-custom", async (_event, id) => {
   appStore.remove(id);
   if (selectedApp?.id === id) selectedApp = null;
   return getState();
+});
+
+registerAction("app:companion-route", async (_event, enabled) => {
+  requireInstallationFinished();
+  if (typeof enabled !== "boolean") throw new Error("Choose whether to use the companion route.");
+  const notice = await routingService.exclusive(async () => {
+    if (!enabled) {
+      await companionProxy.stop();
+      return "Temporary proxy removed. Reopen the companion app to use the usual network.";
+    }
+    const target = registeredApps().find(item => item.id === selectedApp?.id);
+    const tunnel = await routingService.status();
+    const started = await companionProxy.enable(target, tunnel, async ({ name, domains }) => {
+      const choice = await dialog.showMessageBox(window, {
+        type: "warning", title: `Route ${name}`,
+        message: `Use a temporary macOS proxy for ${name}?`,
+        detail: `All apps using the macOS proxy will route HTTP and HTTPS requests to ${domains} and their subdomains through this tunnel. Other sites keep their usual route.\n\nThis requires administrator approval. The rule ends when you turn it off, stop or switch the tunnel, or quit TunnelDeck.`,
+        buttons: ["Cancel", `Route ${name}`], defaultId: 0, cancelId: 0
+      });
+      return choice.response === 1;
+    }, port => tunnelManager.listenerPid(port));
+    if (started) return "Temporary proxy enabled. Reopen Control computer in the desktop app and choose Retry.";
+  });
+  return { ...(await getState()), notice };
 });
 
 registerAction("app:launch", async () => {

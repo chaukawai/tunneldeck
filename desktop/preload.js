@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld("tunnelDeck", {
   selectCustomApp: () => ipcRenderer.invoke("app:select-custom"),
   selectSavedCustomApp: (id) => ipcRenderer.invoke("app:select-custom-saved", id),
   removeCustomApp: (id) => ipcRenderer.invoke("app:remove-custom", id),
+  setCompanionRoute: (enabled) => ipcRenderer.invoke("app:companion-route", enabled),
   launchApp: () => ipcRenderer.invoke("app:launch"),
   downloadRoutedInstaller: () => ipcRenderer.invoke("app:download-routed-installer"),
   previewReport: (context) => ipcRenderer.invoke("report:preview", context),

@@ -334,6 +334,7 @@ function registeredApps(options = {}) {
       kind: "registered",
       launchMode: "desktop",
       path: installedPath || storeApp?.path || null,
+      ...(platform === "darwin" && id === "codex" && installedPath ? { companionProxy: true } : {}),
       ...(storeApp ? { windowsStoreApp: true, launchHint: storeApp.launchHint } : {}),
       compatibilityLabel: storeApp ? "Microsoft Store app" : "Verified route"
     };

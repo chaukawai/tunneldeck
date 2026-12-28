@@ -91,6 +91,10 @@ select { max-width: 190px; min-width: 145px; padding: 0 34px 0 12px; }
 .scope-buttons button:disabled { opacity: .5; cursor: not-allowed; }
 .routing-scope p { flex: 1 1 230px; margin: 0; color: var(--secondary); font-size: 11px; line-height: 1.5; }
 .routing-scope.unavailable p { color: var(--amber); }
+.routing-scope:has(#companion-route:not([hidden])) p { flex-basis: 135px; }
+#companion-route { min-height: 34px; padding: 0 12px; border: 1px solid var(--steel); border-radius: 9px; background: var(--surface); font-size: 11px; cursor: pointer; }
+#companion-route:hover:not(:disabled), #companion-route[aria-pressed="true"] { border-color: var(--mint); color: var(--mint); }
+#companion-route:disabled { opacity: .5; cursor: not-allowed; }
 #install-wireguard { min-height: 34px; padding: 0 12px; border: 1px solid rgba(255,181,107,.38); border-radius: 9px; background: rgba(255,181,107,.12); color: var(--amber); font-size: 11px; cursor: pointer; }
 #install-wireguard[hidden] { display: none; }
 .route-card { display: grid; grid-template-columns: 150px 1fr 170px 1fr 170px; align-items: center; min-height: 188px; padding: 22px 28px; border: 1px solid var(--border); border-radius: 20px; background: var(--surface); }

@@ -55,6 +55,7 @@ const elements = {
   modeWholeDevice: document.querySelector("#mode-whole-device"),
   scopeMessage: document.querySelector("#routing-scope-message"),
   scope: document.querySelector(".routing-scope"),
+  companionRoute: document.querySelector("#companion-route"),
   installWireGuard: document.querySelector("#install-wireguard")
 };
 
@@ -203,6 +204,7 @@ function render(next) {
   state = next;
   const profile = state.profiles.find((item) => item.id === state.selectedProfileId);
   const selectedApp = state.selectedApp;
+  const companion = state.companionRoute;
   const cliSelected = selectedApp?.launchMode === "cli";
   const live = state.tunnel.healthy;
   const degraded = state.tunnel.degraded;
@@ -229,6 +231,8 @@ function render(next) {
     ? degraded ? "VPN routing is incomplete. Stop the VPN to restore your usual network."
       : live ? "All applications use the VPN, including their updates."
       : "Start the VPN to route internet traffic for all applications through this profile."
+    : companion?.enabled
+    ? `macOS proxy for ${companion.domains}, including subdomains.`
     : cliSelected
     ? "Only Codex CLI sessions opened by TunnelDeck receive the private route settings. Everything else stays on the usual network."
     : selectedApp
@@ -251,6 +255,23 @@ function render(next) {
     : wholeDevice
       ? `${platformName} may ask for admin approval to change routes and DNS. Reopen apps previously launched here.`
       : "Only apps launched here receive proxy settings. Other apps keep their usual network.";
+
+  elements.companionRoute.hidden = !companion;
+  if (companion) {
+    elements.companionRoute.textContent = companion.enabled ? `Stop ${companion.name} proxy` : `Route ${companion.name}`;
+    elements.companionRoute.disabled = busy || state.tunnel.busy || (!companion.enabled && !live);
+    elements.companionRoute.setAttribute("aria-pressed", String(companion.enabled));
+    if (scopeUnavailable && !companion.enabled) {
+      elements.scopeMessage.textContent = `${elements.scopeMessage.textContent} ${companion.name} can use the App only proxy.`;
+    } else {
+      elements.scope.classList.toggle("unavailable", companion.enabled && !companion.active);
+      elements.scopeMessage.textContent = companion.enabled
+        ? companion.active ? `${companion.name} proxy on. Other apps using the system proxy share this route for these sites.`
+          : "Temporary proxy unverified. Turn it off and check the tunnel."
+        : live ? `Use the temporary proxy for ${companion.name} connection checks.`
+          : `Start the tunnel to route ${companion.name} through a temporary macOS proxy.`;
+    }
+  }
 
   elements.profileSelect.replaceChildren();
   if (!state.profiles.length) {
@@ -432,6 +453,11 @@ document.addEventListener("keydown", (event) => {
 elements.tunnelAction.addEventListener("click", () => perform(state?.tunnel.running ? "Stopping tunnel…" : "Starting tunnel…", state?.tunnel.running ? window.tunnelDeck.stopTunnel : window.tunnelDeck.startTunnel));
 elements.modeAppOnly.addEventListener("click", () => perform("Switching to App only…", () => window.tunnelDeck.setRoutingMode("app-only")));
 elements.modeWholeDevice.addEventListener("click", () => perform("Switching to whole-device VPN…", () => window.tunnelDeck.setRoutingMode("whole-device")));
+elements.companionRoute.addEventListener("click", () => {
+  const enabled = !state.companionRoute.enabled;
+  perform(enabled ? "Setting up the temporary proxy…" : "Removing the temporary proxy…",
+    () => window.tunnelDeck.setCompanionRoute(enabled));
+});
 elements.installWireGuard.addEventListener("click", () => perform("Downloading and installing WireGuard… Approve the Windows administrator prompt when it appears.", window.tunnelDeck.installWireGuard));
 elements.selectCustom.addEventListener("click", () => perform("Selecting application…", window.tunnelDeck.selectCustomApp));
 elements.launchAction.addEventListener("click", () => perform(state?.selectedApp?.launchMode === "cli" ? "Opening Codex CLI…" : "Launching selected app…", window.tunnelDeck.launchApp));
