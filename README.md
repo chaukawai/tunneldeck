@@ -73,7 +73,7 @@ runtime/
 
 Installer 已包含 Windows x64 Electron runtime 同 `wireproxy.exe`。其他非標準位置安裝嘅 application 可用 `Select application…` 選擇實際 `.exe`；佢會標示 `Compatibility not verified`。
 
-**ChatGPT／Codex 桌面版用 App only**：先喺系統匣完全退出桌面版，再喺 TunnelDeck 揀 `Codex`。睇 `Launch Codex` 下面嘅提示就知道 TunnelDeck 偵測到邊種啟動方式。
+**ChatGPT／Codex 桌面版用 App only**：喺 TunnelDeck 揀 `Codex`，按 `Launch Codex`。如果桌面版已經開咗（包括留喺系統匣），先儲存工作，再按 `Restart Codex` 套用代理設定。按 `Cancel` 會保留現有程式。睇 `Launch Codex` 下面嘅提示就知道 TunnelDeck 偵測到邊種啟動方式。
 
 - `Alias detected` 表示 Windows 已經幫桌面程式登記咗啟動別名，例如 `chatgpt-desktop.exe`。TunnelDeck 會透過呢個別名將 proxy 設定傳畀程式。
 - `No alias detected` 表示 TunnelDeck 會直接試開套件內嘅 `app\ChatGPT.exe` 或舊版 `app\Codex.exe`。如果 Windows 拒絕啟動，更新桌面版，喺 Windows 設定搜尋 `App execution aliases`，確認 `chatgpt-desktop.exe` 已開啟，再返 TunnelDeck 按 `Refresh route`。

@@ -468,9 +468,9 @@ test("An older Store desktop without aliases starts directly alongside an unrela
     environment,
     runningCheck: () => true,
     processRunner: async (_command, args, options) => {
-      assert.match(Buffer.from(args[3], "base64").toString("utf16le"), /Get-Process -Name Codex/);
+      assert.match(Buffer.from(args[3], "base64").toString("utf16le"), /\$_\.Path -eq \$env:TUNNELDECK_DESKTOP_IMAGE/);
       assert.equal(options.env.TUNNELDECK_DESKTOP_IMAGE, executable);
-      return { stdout: "" };
+      return { stdout: "stopped" };
     },
     processSpawner: async (command, args, options) => { launched = { command, args, options }; }
   };
@@ -484,6 +484,85 @@ test("An older Store desktop without aliases starts directly alongside an unrela
   }), /Fully quit the desktop app/);
 });
 
+test("App only confirms and waits for the exact Windows desktop before relaunching with proxies", async (t) => {
+  for (const image of ["ChatGPT.exe", "Codex.exe"]) {
+    await t.test(image, async (t) => {
+      const root = temporaryDirectory(t);
+      const desktop = windowsStoreCodexDescriptor(root);
+      desktop.path = path.join(path.dirname(desktop.path), image);
+      mockDesktopAlias(t, root, desktop);
+      const events = [];
+      await launch(desktop, {
+        platform: "win32",
+        routingMode: "app-only",
+        environment: { LOCALAPPDATA: root },
+        runningCheck: () => true,
+        processRunner: async (_command, args, options) => {
+          const script = Buffer.from(args[3], "base64").toString("utf16le");
+          assert.equal(options.env.TUNNELDECK_DESKTOP_IMAGE, desktop.path);
+          assert.match(script, /\$_\.SessionId -eq \$session/);
+          assert.match(script, /\$_\.Path -eq \$env:TUNNELDECK_DESKTOP_IMAGE/);
+          assert.doesNotMatch(script, /taskkill|Stop-Process -Name/i);
+          if (!script.includes("Stop-Process")) {
+            events.push("check");
+            return { stdout: "running\r\n" };
+          }
+          assert.match(script, /\$desktop = @\(Get-DesktopProcess\)\s+\$desktop \| Stop-Process/);
+          assert.match(script, /while .*Get-DesktopProcess/);
+          events.push("stop");
+          return { stdout: "stopped\r\n" };
+        },
+        confirmRestart: async () => { events.push("confirm"); return true; },
+        processSpawner: async (command, args, options) => {
+          events.push("launch");
+          assert.equal(command, windowsStoreCodexAlias(root));
+          assertWindowsCodexProxy({ args, options });
+        }
+      });
+      assert.deepEqual(events, ["check", "confirm", "stop", "launch"]);
+    });
+  }
+});
+
+test("Cancel leaves the running Store desktop untouched and skips launch", async (t) => {
+  const desktop = windowsStoreCodexDescriptor(temporaryDirectory(t));
+  let checks = 0;
+  const result = await launch(desktop, {
+    platform: "win32",
+    routingMode: "app-only",
+    runningCheck: () => true,
+    processRunner: async (_command, args) => {
+      checks++;
+      assert.doesNotMatch(Buffer.from(args[3], "base64").toString("utf16le"), /Stop-Process/);
+      return { stdout: "running" };
+    },
+    confirmRestart: async () => false,
+    processSpawner: async () => assert.fail("Launched after cancellation")
+  });
+  assert.equal(checks, 1);
+  assert.deepEqual(result, { canceled: true });
+});
+
+test("A failed desktop check or a desktop that stays open prevents relaunch", async (t) => {
+  const desktop = windowsStoreCodexDescriptor(temporaryDirectory(t));
+  const options = {
+    platform: "win32",
+    routingMode: "app-only",
+    runningCheck: () => true,
+    processSpawner: async () => assert.fail("Launched without verifying exit")
+  };
+  await assert.rejects(launch(desktop, {
+    ...options,
+    processRunner: async () => { throw new Error("private PowerShell arguments"); },
+    confirmRestart: async () => assert.fail("No desktop was identified")
+  }), /Windows could not check the desktop process/);
+  await assert.rejects(launch(desktop, {
+    ...options,
+    processRunner: async () => ({ stdout: "running" }),
+    confirmRestart: async () => true
+  }), /Codex did not close/);
+});
+
 test("Whole device opens the registered Store app without the versioned executable", async (t) => {
   const desktop = windowsStoreCodexDescriptor(temporaryDirectory(t));
   let activation;
@@ -491,6 +570,7 @@ test("Whole device opens the registered Store app without the versioned executab
   await launch(desktop, {
     platform: "win32",
     routingMode: "whole-device",
+    confirmRestart: async () => assert.fail("Whole device requested a restart"),
     processSpawner: async () => assert.fail("Whole device tried to run the Store executable directly"),
     processRunner: async (command, args, options) => { activation = { command, args, options }; }
   });

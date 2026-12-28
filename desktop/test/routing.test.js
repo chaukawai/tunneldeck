@@ -248,6 +248,7 @@ test("Whole-device desktop launch does not inject local proxy flags or environme
   let invocation;
   await launch({ path: executable, displayName: "Example", launchMode: "desktop" }, {
     platform: "win32", routingMode: "whole-device",
+    runningCheck: () => false,
     processSpawner: async (...args) => { invocation = args; }
   });
   assert.deepEqual(invocation[1], []);

@@ -10,7 +10,7 @@ const { TunnelManager } = require("./services/tunnel-manager");
 const { WholeDeviceVpnService } = require("./services/whole-device-vpn-service");
 const { RoutingService } = require("./services/routing-service");
 const { WireGuardInstallService } = require("./services/wireguard-install-service");
-const { registeredApps, routedInstallerFor, launch, isRunning, quit } = require("./services/app-launcher");
+const { registeredApps, routedInstallerFor, launch } = require("./services/app-launcher");
 const { RoutedInstallerService } = require("./services/routed-installer-service");
 const { recoverLegacyProxy } = require("./services/legacy-proxy-recovery");
 const { UpdateService } = require("./services/update-service");
@@ -443,30 +443,26 @@ registerAction("app:launch", async () => {
     });
     return { ...(await getState()), notice: `Codex CLI opened in ${path.basename(result.filePaths[0])}.` };
   }
-  if (!selectedApp.windowsStoreApp && isRunning(selectedApp)) {
-    const result = await dialog.showMessageBox(window, {
-      type: "warning",
-      buttons: ["Cancel", `Restart ${selectedApp.displayName}`],
-      defaultId: 1,
-      cancelId: 0,
-      title: `${selectedApp.displayName} is already open`,
-      message: `${selectedApp.displayName} must restart to receive the current routing settings.`,
-      detail: "Unsaved work in the application may be lost."
-    });
-    if (result.response === 0) return getState();
-    quit(selectedApp);
-    const deadline = Date.now() + 5_000;
-    while (isRunning(selectedApp) && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 150));
+  const target = selectedApp;
+  const result = await launch(target, {
+    routingMode: tunnel.mode,
+    confirmRestart: async () => {
+      const choice = await dialog.showMessageBox(window, {
+        type: "warning",
+        buttons: ["Cancel", `Restart ${target.displayName}`],
+        defaultId: 1,
+        cancelId: 0,
+        title: `${target.displayName} is already open`,
+        message: `${target.displayName} must restart to receive the current routing settings.`,
+        detail: "Unsaved work in the application may be lost."
+      });
+      return choice.response === 1;
     }
-    if (isRunning(selectedApp)) {
-      throw new Error(`${selectedApp.displayName} did not close. Quit it manually, then try again.`);
-    }
-  }
-  const result = await launch(selectedApp, { routingMode: tunnel.mode });
+  });
+  if (result?.canceled) return getState();
   return {
     ...(await getState()),
-    notice: result?.notice || `${selectedApp.displayName} launched through the shared route.`
+    notice: result?.notice || `${target.displayName} launched through the shared route.`
   };
 });
 

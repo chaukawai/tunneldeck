@@ -232,32 +232,7 @@ async function activateWindowsStoreCodex(execute) {
   }
 }
 
-async function storeDesktopRunning(appDescriptor, options) {
-  const running = options.runningCheck || isRunning;
-  if (!running(appDescriptor)) return false;
-  if (path.basename(appDescriptor.path).toLowerCase() !== "codex.exe") return true;
-
-  // Older desktop builds share the CLI's image name. A CLI session alone
-  // shouldn't prevent launching the GUI or be closed by a restart prompt.
-  const script = `
-    $desktop = Get-Process -Name Codex -ErrorAction SilentlyContinue |
-      Where-Object { $_.Path -eq $env:TUNNELDECK_DESKTOP_IMAGE }
-    if ($desktop) { Write-Output 'running' }
-  `;
-  try {
-    const { stdout } = await runWindowsScript(script, options.processRunner, {
-      env: { ...process.env, TUNNELDECK_DESKTOP_IMAGE: appDescriptor.path }
-    });
-    return stdout.trim() === "running";
-  } catch {
-    throw new Error("Windows could not check the desktop process. Quit Codex and retry.");
-  }
-}
-
 async function launchWindowsStoreCodex(appDescriptor, args, env, options) {
-  if (await storeDesktopRunning(appDescriptor, options)) {
-    throw new Error("Fully quit the desktop app, including its system tray icon, then launch it here to apply App only settings.");
-  }
   const start = options.processSpawner || spawnDetached;
   const link = windowsStoreCodexAlias(options.environment);
   const launchOptions = { env, windowsHide: false };
@@ -487,6 +462,7 @@ async function launch(appDescriptor, options = {}) {
     await launchCodexCli(appDescriptor, options);
     return;
   }
+  if (!await prepareDesktopLaunch(appDescriptor, platform, options)) return { canceled: true };
   const proxyArguments = options.routingMode === "whole-device" ? [] : [
     "--proxy-server=socks5://127.0.0.1:25344",
     "--proxy-bypass-list=localhost;127.0.0.1;::1;<local>"
@@ -511,40 +487,92 @@ async function launch(appDescriptor, options = {}) {
   }
 }
 
-function isRunning(appDescriptor) {
-  if (!appDescriptor?.path || appDescriptor.launchMode === "cli") return false;
-  if (process.platform === "darwin") {
-    const marker = appDescriptor.path.endsWith(".app")
-      ? `${appDescriptor.path}/Contents/MacOS/`
-      : appDescriptor.path;
-    return spawnSync("/usr/bin/pgrep", ["-f", marker], { stdio: "ignore" }).status === 0;
-  }
-  if (process.platform === "win32") {
-    const imageName = path.basename(appDescriptor.path);
-    const result = spawnSync("tasklist", ["/FI", `IMAGENAME eq ${imageName}`, "/FO", "CSV", "/NH"], {
-      encoding: "utf8",
-      windowsHide: true
+async function windowsImageRunning(appDescriptor) {
+  const name = path.basename(appDescriptor.path);
+  try {
+    const { stdout } = await runFile("tasklist", ["/FI", `IMAGENAME eq ${name}`, "/FO", "CSV", "/NH"], {
+      windowsHide: true, timeout: 5000
     });
-    return result.status === 0 && result.stdout.toLowerCase().includes(`"${imageName.toLowerCase()}"`);
+    return stdout.toLowerCase().includes(`"${name.toLowerCase()}"`);
+  } catch {
+    // Fall through to the exact process check if tasklist isn't available.
+    return true;
   }
-  return false;
 }
 
-function quit(appDescriptor) {
-  if (!isRunning(appDescriptor)) return;
-  if (process.platform === "darwin") {
-    const marker = appDescriptor.path.endsWith(".app")
-      ? `${appDescriptor.path}/Contents/MacOS/`
-      : appDescriptor.path;
-    spawnSync("/usr/bin/pkill", ["-TERM", "-f", marker], { stdio: "ignore" });
-    return;
-  }
-  if (process.platform === "win32") {
-    spawnSync("taskkill", ["/IM", path.basename(appDescriptor.path), "/T", "/F"], {
-      stdio: "ignore",
-      windowsHide: true
+// Desktop and CLI builds can share an image name. Recheck the path and
+// session after confirmation, and never terminate a whole process tree.
+async function windowsDesktopState(appDescriptor, execute, { stop = false } = {}) {
+  const script = `
+    $ErrorActionPreference = 'Stop'
+    $session = (Get-Process -Id $PID).SessionId
+    $name = [IO.Path]::GetFileNameWithoutExtension($env:TUNNELDECK_DESKTOP_IMAGE)
+    function Get-DesktopProcess {
+      Get-Process | Where-Object { $_.ProcessName -eq $name -and $_.SessionId -eq $session } |
+        Where-Object {
+          if (-not $_.Path -and -not $_.HasExited) { throw 'Cannot verify executable path' }
+          $_.Path -eq $env:TUNNELDECK_DESKTOP_IMAGE
+        }
+    }
+    ${stop ? `
+      $desktop = @(Get-DesktopProcess)
+      $desktop | Stop-Process -Force -ErrorAction SilentlyContinue
+      $timer = [Diagnostics.Stopwatch]::StartNew()
+      while ($timer.ElapsedMilliseconds -lt 5000 -and (Get-DesktopProcess)) {
+        Start-Sleep -Milliseconds 150
+      }
+    ` : ""}
+    if (Get-DesktopProcess) { Write-Output 'running' } else { Write-Output 'stopped' }
+  `;
+  try {
+    const { stdout } = await runWindowsScript(script, execute, {
+      env: { ...process.env, TUNNELDECK_DESKTOP_IMAGE: appDescriptor.path }
     });
+    const state = stdout.trim();
+    if (state === "running" || state === "stopped") return state;
+  } catch {
+    // Do not expose encoded PowerShell commands or local paths.
   }
+  throw new Error("Windows could not check the desktop process. Quit the app from the system tray and retry.");
+}
+
+async function prepareDesktopLaunch(appDescriptor, platform, options) {
+  if (platform !== "win32" && platform !== "darwin") return true;
+  if (platform === "win32") {
+    const imageRunning = options.runningCheck || windowsImageRunning;
+    if (!await imageRunning(appDescriptor)) return true;
+    if (await windowsDesktopState(appDescriptor, options.processRunner) === "stopped") return true;
+  } else if (!macRunning(appDescriptor)) {
+    return true;
+  }
+
+  if (!options.confirmRestart) {
+    throw new Error("Fully quit the desktop app, then launch it here to apply the current routing settings.");
+  }
+  if (!await options.confirmRestart()) return false;
+
+  if (platform === "win32") {
+    const state = await windowsDesktopState(appDescriptor, options.processRunner, { stop: true });
+    if (state === "stopped") return true;
+  } else {
+    spawnSync("/usr/bin/pkill", ["-TERM", "-f", macProcessMarker(appDescriptor)], { stdio: "ignore" });
+    const deadline = Date.now() + 5_000;
+    while (macRunning(appDescriptor) && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    }
+    if (!macRunning(appDescriptor)) return true;
+  }
+  throw new Error(`${appDescriptor.displayName} did not close. Quit it manually, then try again.`);
+}
+
+function macProcessMarker(appDescriptor) {
+  return appDescriptor.path.endsWith(".app")
+    ? `${appDescriptor.path}/Contents/MacOS/`
+    : appDescriptor.path;
+}
+
+function macRunning(appDescriptor) {
+  return spawnSync("/usr/bin/pgrep", ["-f", macProcessMarker(appDescriptor)], { stdio: "ignore" }).status === 0;
 }
 
 module.exports = {
@@ -556,7 +584,5 @@ module.exports = {
   windowsConsoleLaunchSpec,
   registeredApps,
   routedInstallerFor,
-  launch,
-  isRunning,
-  quit
+  launch
 };

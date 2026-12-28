@@ -7,6 +7,9 @@ const { zipSync, strToU8 } = require("fflate");
 // Never copy raw errors, command lines, provider data or connection destinations.
 // Only these fixed descriptions and known codes can enter a diagnostic snapshot.
 const reasons = [
+  [/could not check the desktop process/i, "Desktop process check failed"],
+  [/did not close|fully quit the desktop app/i, "Desktop app still running"],
+  [/Windows blocked launch/i, "Windows blocked app launch"],
   [/brew install wireguard-tools|needs wireguard/i, "WireGuard tools required"],
   [/whole-device VPN is not healthy/i, "Whole-device VPN health check failed"],
   [/wireproxy is running/i, "Local proxy ports unavailable"],

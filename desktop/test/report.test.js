@@ -172,6 +172,22 @@ test("Report now uses the selected failure, omits private text and leaves manual
     "Update failed — Verification failed.");
 });
 
+test("Launch reports distinguish restart failures without including desktop paths", async (t) => {
+  const service = fixture(t);
+  for (const [message, reason] of [
+    ["Windows could not check the desktop process.", "Desktop process check failed"],
+    ["PrivateApp did not close.", "Desktop app still running"],
+    ["Windows blocked launch.", "Windows blocked app launch"]
+  ]) {
+    const error = new Error(`${message} /private/secret.exe`);
+    service.record("app:launch", error);
+    const preview = await service.preview({}, { title: "Action failed", message: error.message });
+    assert.equal(preview.prefill, `Action failed — ${reason}.`);
+    assert.ok(preview.log.includes(`app:launch · ${reason}`));
+    assert.doesNotMatch(preview.log, /private|secret/i);
+  }
+});
+
 test("diagnostics are bounded and work without a proxy log", async (t) => {
   const service = fixture(t);
   const preview = await service.preview(null);
